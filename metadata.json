@@ -1,0 +1,6 @@
+{
+  "name": "ChemLab 3D: Virtual Chemistry Laboratory",
+  "description": "Interactive 3D virtual chemistry laboratory featuring real-time apparatus assembly, dynamic titration kinetics, meniscus leveling, safety simulation, and AI-powered lab instructor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
