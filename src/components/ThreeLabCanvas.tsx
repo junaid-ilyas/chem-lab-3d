@@ -66,9 +66,11 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     // Zero fog so the absolute black table and glassware remain pitch-black and crystal clear
     scene.fog = null;
 
-    // Camera framed level with apparatus - calibrated so the entire apparatus is fully in view
+    // Start far enough back to show the complete apparatus, including the
+    // burette lip and stand base, in the default viewport.
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
-    camera.position.set(-0.55, 3.10, 9.3);
+    const framingDistance = Math.max(11.8, 12.8 / Math.max(width / height, 1));
+    camera.position.set(-0.55, 3.65, framingDistance);
 
     // 2. High-Fidelity Renderer
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -123,7 +125,7 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
-    controls.target.set(-0.65, 2.30, 0);
+    controls.target.set(-0.65, 3.25, 0);
     controls.minDistance = 3.5;
     controls.maxDistance = 16.0;
     controls.maxPolarAngle = Math.PI / 2 + 0.01; // Restrict camera above table plane
