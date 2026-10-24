@@ -70,12 +70,16 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
         theoreticalEqPh,
         dispensedVolume: titrationState.dispensedVolume,
         finalPh: currentPh,
-        indicatorUsed: `${activeIndProfile.name} (pH ${activeIndProfile.phRange[0]} - ${activeIndProfile.phRange[1]})`,
+        indicatorUsed: activeIndProfile.isRedoxOnly
+          ? `${activeIndProfile.name} (redox-only visual; not a pH indicator)`
+          : `${activeIndProfile.name} (pH ${activeIndProfile.phRange[0]} - ${activeIndProfile.phRange[1]})`,
         colorObserved: indColor.description,
         integrityScore,
         actionLog: [
           `Acid system: ${isWeak ? 'CH3COOH (Weak Acid, Ka=1.75e-5)' : 'HCl (Strong Acid)'}`,
-          `Indicator chosen: ${activeIndProfile.name} (Transition: pH ${activeIndProfile.phRange[0]} - ${activeIndProfile.phRange[1]})`,
+          activeIndProfile.isRedoxOnly
+            ? `Indicator chosen: ${activeIndProfile.name} (redox-only visual; not a pH indicator)`
+            : `Indicator chosen: ${activeIndProfile.name} (Transition: pH ${activeIndProfile.phRange[0]} - ${activeIndProfile.phRange[1]})`,
           `Indicator suitability: ${indSuitability.status}`,
           `Flow mode: ${titrationState.flowMode}`,
           `Magnetic stirring: ${titrationState.isStirring ? 'active' : 'inactive'}`,
@@ -114,14 +118,16 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
             score,
             summary:
               indSuitability.status === 'error'
-                ? `CRITICAL ERROR: Severe indicator mismatch! You selected ${activeIndProfile.name} (transition pH ${activeIndProfile.phRange[0]}-${activeIndProfile.phRange[1]}). ${indSuitability.note}`
+                ? `CRITICAL ERROR: ${activeIndProfile.name} is not an acid-base pH indicator. ${indSuitability.note}`
                 : isWeak
                 ? `Standardization of CH3COOH (weak acid) with NaOH: dispensed ${titrationState.dispensedVolume.toFixed(2)} mL vs ${theoreticalVeq.toFixed(2)} mL theoretical equivalence volume (modeled pH ${theoreticalEqPh.toFixed(2)}).`
                 : `Standardization of HCl with NaOH: dispensed ${titrationState.dispensedVolume.toFixed(2)} mL vs 25.00 mL theoretical equivalence volume.`,
             stoichiometry: isWeak
               ? 'CH3COOH (aq) + NaOH (aq) → CH3COONa (aq) + H2O (l) [Net: CH3COOH + OH- → CH3COO- + H2O]'
               : 'HCl (aq) + NaOH (aq) → NaCl (aq) + H2O (l) [Net: H+ + OH- → H2O]',
-            indicatorMechanism: `${activeIndProfile.name} (pH ${activeIndProfile.phRange[0]} - ${activeIndProfile.phRange[1]}): ${indSuitability.note} ${activeIndProfile.description}`,
+            indicatorMechanism: activeIndProfile.isRedoxOnly
+              ? `${activeIndProfile.name}: ${indSuitability.note} ${activeIndProfile.description}`
+              : `${activeIndProfile.name} (pH ${activeIndProfile.phRange[0]} - ${activeIndProfile.phRange[1]}): ${indSuitability.note} ${activeIndProfile.description}`,
             techniqueFeedback:
               (indSuitability.status === 'error'
                 ? `Indicator mismatch obscured the true stoichiometric equivalence point. In weak acid titrations, the steep break occurs in the basic region (pH 7.0 - 10.5). Indicators that transition below pH 7.0 signal early false endpoints.`

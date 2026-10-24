@@ -22,7 +22,7 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
   const colorProfile = getIndicatorColor(currentIndicator, currentPh, false);
   const suitability = activeProfile.suitability[acidType];
 
-  const indicatorList: IndicatorType[] = ['phenolphthalein', 'bromothymol_blue', 'methyl_orange'];
+  const indicatorList: IndicatorType[] = ['phenolphthalein', 'starch', 'kmno4', 'methyl_orange'];
 
   return (
     <div className={`bg-[#f5f2e9] technical-border rounded-md p-3 space-y-2.5 text-xs font-mono ${className}`}>
@@ -32,11 +32,11 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
           <Pipette className="w-3.5 h-3.5 text-orange-600" />
           INDICATOR REAGENT TRAY
         </span>
-        <span className="text-neutral-500">SELECT 1 OF 3</span>
+        <span className="text-neutral-500">SELECT 1 OF 4</span>
       </div>
 
       {/* Indicator Selection Buttons */}
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
         {indicatorList.map((indKey) => {
           const profile = INDICATOR_PROFILES[indKey];
           const isSelected = currentIndicator === indKey;
@@ -51,7 +51,11 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
                   ? 'border-neutral-900 bg-[#eae5d8] shadow-sm ring-1 ring-neutral-900'
                   : 'border-[#cdc7b5] bg-[#faf8f2] hover:bg-[#eae5d8]/70 hover:border-neutral-600'
               }`}
-              title={`Select ${profile.name} (pH ${profile.phRange[0]} - ${profile.phRange[1]})`}
+              title={
+                profile.isRedoxOnly
+                  ? `Select ${profile.name} (redox-only visual)`
+                  : `Select ${profile.name} (pH ${profile.phRange[0]} - ${profile.phRange[1]})`
+              }
             >
               {/* Suitability Dot */}
               <div
@@ -72,18 +76,26 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
                   background:
                     indKey === 'phenolphthalein'
                       ? 'linear-gradient(to right, #DFEFF9 0%, #fbcfe8 50%, #db2777 100%)'
-                      : indKey === 'bromothymol_blue'
-                      ? 'linear-gradient(to right, #fde047 0%, #10b981 50%, #2563eb 100%)'
+                      : indKey === 'starch'
+                      ? 'linear-gradient(to right, #f5f2e9 0%, #93c5fd 45%, #172554 100%)'
+                      : indKey === 'kmno4'
+                      ? 'linear-gradient(to right, #f5f2e9 0%, #e879f9 45%, #7e22ce 100%)'
                       : 'linear-gradient(to right, #ef4444 0%, #f97316 45%, #eab308 100%)',
                 }}
               />
 
               <div className="w-full">
                 <div className="font-bold text-[10.5px] leading-tight text-neutral-900 truncate">
-                  {indKey === 'phenolphthalein' ? 'Phenol.' : indKey === 'bromothymol_blue' ? 'Bromothymol' : 'Methyl Or.'}
+                  {indKey === 'phenolphthalein'
+                    ? 'Phenol.'
+                    : indKey === 'starch'
+                    ? 'Starch'
+                    : indKey === 'kmno4'
+                    ? 'KMnO₄'
+                    : 'Methyl Or.'}
                 </div>
                 <div className="text-[9px] text-neutral-600 font-medium">
-                  {profile.phRange[0]} - {profile.phRange[1]}
+                  {profile.isRedoxOnly ? 'Redox visual' : `pH ${profile.phRange[0]} - ${profile.phRange[1]}`}
                 </div>
               </div>
             </button>
@@ -95,7 +107,9 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
       <div className="border border-[#cdc7b5] bg-[#faf8f2] rounded p-2 space-y-1.5">
         <div className="flex items-center justify-between text-[10.5px]">
           <span className="font-bold text-neutral-900">{activeProfile.name}</span>
-          <span className="text-[9.5px] text-neutral-600">pKa = {activeProfile.pKa.toFixed(2)}</span>
+          <span className="text-[9.5px] text-neutral-600">
+            {activeProfile.isRedoxOnly ? 'Not a pH indicator' : `pKa = ${activeProfile.pKa.toFixed(2)}`}
+          </span>
         </div>
 
         {/* Live Swatch */}

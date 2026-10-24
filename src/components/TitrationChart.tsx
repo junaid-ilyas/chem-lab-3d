@@ -219,6 +219,7 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
   const isWeak = acidType === 'acetic_acid';
 
   const indicatorProfile = INDICATOR_PROFILES[indicatorType] || INDICATOR_PROFILES.phenolphthalein;
+  const hasPhTransition = !indicatorProfile.isRedoxOnly;
   const indTopY = getY(Math.min(maxPh, indicatorProfile.phRange[1]));
   const indBottomY = getY(Math.max(0, indicatorProfile.phRange[0]));
   const indBandHeight = Math.max(3, indBottomY - indTopY);
@@ -377,15 +378,15 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
         {/* Standard Mode: Active Indicator Transition Band */}
         {chartMode === 'standard' && (
           <g className="indicator-transition-band">
-            <rect
+            {hasPhTransition && <rect
               x={padding.left}
               y={indTopY}
               width={plotWidth}
               height={indBandHeight}
               fill={indicatorProfile.endpointColorHex}
               opacity={0.18}
-            />
-            <line
+            />}
+            {hasPhTransition && <line
               x1={padding.left}
               y1={indTopY}
               x2={padding.left + plotWidth}
@@ -394,8 +395,8 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
               strokeWidth="0.8"
               strokeDasharray="2,2"
               opacity={0.55}
-            />
-            <line
+            />}
+            {hasPhTransition && <line
               x1={padding.left}
               y1={indBottomY}
               x2={padding.left + plotWidth}
@@ -404,15 +405,15 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
               strokeWidth="0.8"
               strokeDasharray="2,2"
               opacity={0.55}
-            />
-            <text
+            />}
+            {hasPhTransition && <text
               x={padding.left + plotWidth - 3}
               y={Math.max(padding.top + 8, Math.min(padding.top + plotHeight - 3, indTopY + 8))}
               textAnchor="end"
               className="text-[7.5px] font-mono fill-neutral-700 font-semibold select-none"
             >
               {indicatorProfile.name} ({indicatorProfile.phRange[0]}-{indicatorProfile.phRange[1]})
-            </text>
+            </text>}
           </g>
         )}
 

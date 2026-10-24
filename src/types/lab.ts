@@ -17,7 +17,7 @@ export interface AcidProfile {
   description: string;
 }
 
-export type IndicatorType = 'phenolphthalein' | 'bromothymol_blue' | 'methyl_orange';
+export type IndicatorType = 'phenolphthalein' | 'starch' | 'kmno4' | 'methyl_orange';
 
 export interface IndicatorProfile {
   id: IndicatorType;
@@ -31,6 +31,7 @@ export interface IndicatorProfile {
   baseLabel: string;
   endpointLabel: string;
   description: string;
+  isRedoxOnly?: boolean;
   suitability: Record<AcidType, {
     status: 'optimal' | 'acceptable' | 'error';
     note: string;
