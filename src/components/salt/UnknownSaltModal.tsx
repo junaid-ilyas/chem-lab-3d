@@ -53,7 +53,7 @@ const ANION_CHOICES: Array<{ id: AnionType; label: string; formula: string }> = 
 
 const FLAME_COLOR_CHOICES = [
   'Emerald Green (515.2 nm)',
-  'Golden Amber Flare (589.6 nm)',
+  'No Characteristic Flame Color',
   'Intense Golden Yellow (589.0 nm)',
   'Apple Green (524.2 nm)',
   'Brick Red (622.0 nm)',

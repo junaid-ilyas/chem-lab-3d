@@ -234,7 +234,7 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
             <span className="text-[7.5px] font-mono text-neutral-600 font-bold">K⁺</span>
           </div>
           <div className="text-center">
-            <div className="w-full h-3 rounded-sm bg-[#f59e0b] border border-black/20" title="Fe3+ Golden Amber Flare (589.6 nm)" />
+            <div className="w-full h-3 rounded-sm bg-[#64748b] border border-black/20" title="Fe3+ No Characteristic Flame Color" />
             <span className="text-[7.5px] font-mono text-neutral-600 font-bold">Fe³⁺</span>
           </div>
           <div className="text-center">
@@ -266,8 +266,8 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
               <span>Lilac / Violet (766.5 nm)</span>
             </div>
             <div className="flex items-center justify-between py-0.5 border-b border-[#ded8c7]/50">
-              <span className="font-bold text-amber-800">Fe³⁺ (Iron)</span>
-              <span>Golden Amber Flare (589.6 nm)</span>
+              <span className="font-bold text-slate-700">Fe³⁺ (Iron)</span>
+              <span>No characteristic flame color</span>
             </div>
             <div className="flex items-center justify-between py-0.5">
               <span className="font-bold text-sky-700">Blank (Distilled H₂O)</span>
