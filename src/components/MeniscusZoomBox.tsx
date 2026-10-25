@@ -214,13 +214,13 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
               <div
                 className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${
                   parallax.isAligned
-                    ? 'bg-emerald-950/80 text-emerald-300 border-emerald-600/50'
+                    ? 'bg-amber-950/80 text-amber-300 border-amber-600/50'
                     : 'bg-amber-950/80 text-amber-300 border-amber-600/50'
                 }`}
                 title={parallax.educationalTip}
               >
                 {parallax.isAligned ? (
-                  <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" />
+                  <CheckCircle2 className="w-2.5 h-2.5 text-amber-400" />
                 ) : (
                   <AlertTriangle className="w-2.5 h-2.5 text-amber-400" />
                 )}
@@ -427,7 +427,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
                 <span
                   className={
                     parallax.isAligned
-                      ? 'text-emerald-400 font-bold'
+                      ? 'text-amber-400 font-bold'
                       : 'text-amber-400 font-bold'
                   }
                 >
@@ -446,7 +446,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
                   <span>Level Eye (0°)</span>
                 </button>
               ) : (
-                <div className="flex items-center gap-1 text-[9px] text-emerald-400 font-semibold">
+                <div className="flex items-center gap-1 text-[9px] text-amber-400 font-semibold">
                   <CheckCircle2 className="w-2.5 h-2.5" />
                   <span>Zero Parallax</span>
                 </div>
@@ -472,7 +472,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
             {/* Educational Diagnostic Tip */}
             <div className="text-[8.5px] font-mono text-neutral-400 truncate leading-tight">
               {parallax.isAligned ? (
-                <span className="text-emerald-400/90 font-medium">
+                <span className="text-amber-400/90 font-medium">
                   ✓ Front and rear graduation lines coincide.
                 </span>
               ) : (
@@ -502,7 +502,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
           <div
             className={`px-1 py-0.5 rounded text-[9px] font-mono font-bold border ${
               parallax.isAligned
-                ? 'bg-emerald-900/10 text-emerald-800 border-emerald-600/40'
+                ? 'bg-amber-900/10 text-amber-800 border-amber-600/40'
                 : 'bg-amber-900/10 text-amber-800 border-amber-600/40'
             }`}
           >
