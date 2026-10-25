@@ -405,8 +405,8 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     buretteLiquidMesh.renderOrder = 2;
     buretteGroup.add(buretteLiquidMesh);
 
-    // Concave Meniscus Cap at top of liquid column
-    const meniscusGeo = new THREE.SphereGeometry(buretteInnerRadius, 20, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
+    // Flat liquid surface kept inside the burette lip, including when full
+    const meniscusGeo = new THREE.CircleGeometry(buretteInnerRadius, 32);
     const meniscusMat = new THREE.MeshPhysicalMaterial({
       color: 0xcfe6f6,
       transparent: true,
@@ -415,7 +415,7 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       depthWrite: true,
     });
     const meniscusMesh = new THREE.Mesh(meniscusGeo, meniscusMat);
-    meniscusMesh.rotation.x = Math.PI;
+    meniscusMesh.rotation.x = -Math.PI / 2;
     meniscusMesh.renderOrder = 3;
     buretteGroup.add(meniscusMesh);
 
@@ -1016,7 +1016,7 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       buretteLiquidMesh.position.y = liquidCenterY;
 
       // Meniscus Position
-      const meniscusY = 2.45 + currentLiquidHeight;
+      const meniscusY = 2.45 + currentLiquidHeight - 0.006;
       meniscusMesh.position.y = meniscusY;
       meniscusMesh.visible = fractionRemaining > 0.01;
 

@@ -153,6 +153,16 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
             <span className="text-[9.5px] opacity-90">{suitability.note}</span>
           </div>
         </div>
+
+        {currentIndicator === 'kmno4' && (
+          <div className="p-1.5 rounded border border-fuchsia-300 bg-fuchsia-50/70 text-[9.5px] leading-tight text-fuchsia-950">
+            <span className="font-bold uppercase tracking-wider">Self-indicator mechanism</span>
+            <span className="block mt-0.5">
+              Unreacted KMnO₄ is deep purple. Reduction removes that color; the first faint, persistent pink-purple
+              tint marks a slight excess at the redox endpoint.
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );

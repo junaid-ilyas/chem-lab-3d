@@ -72,7 +72,8 @@ export const INDICATOR_PROFILES: Record<IndicatorType, IndicatorProfile> = {
     baseLabel: 'Persistent purple/pink',
     endpointLabel: 'Redox self-indicator',
     isRedoxOnly: true,
-    description: 'Permanganate is a purple redox reagent that can act as its own visual endpoint indicator. It is not an acid-base pH indicator.',
+    description:
+      'Permanganate is an intense purple redox reagent that acts as its own visual endpoint indicator: reduction removes the purple color, while a faint persistent pink/purple tint signals a slight excess of unreacted permanganate. It is not an acid-base pH indicator.',
     suitability: {
       hydrochloric_acid: {
         status: 'error',
