@@ -134,17 +134,17 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
           className="bg-[#f5f2e9] w-full max-w-4xl max-h-[92vh] rounded-xl border-2 border-neutral-900 shadow-2xl flex flex-col overflow-hidden text-neutral-900"
         >
           {/* Header */}
-          <div className="px-5 py-3.5 border-b border-[#cdc7b5] bg-[#eae5d8] flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-3">
+          <div className="px-5 py-3.5 border-b border-[#cdc7b5] bg-[#eae5d8] flex items-start justify-between gap-4 shrink-0">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
               <div className="w-8 h-8 rounded-lg bg-[#141416] text-white flex items-center justify-center shadow-xs">
-                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                <FileSpreadsheet className="w-4 h-4 text-amber-400" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-neutral-900">
+              <div className="min-w-0">
+                <div className="flex items-start gap-2 flex-wrap">
+                  <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-neutral-900 min-w-0">
                     LABORATORY NOTEBOOK & TIME-SERIES DATA LEDGER
                   </h2>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold border border-emerald-300">
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold border border-amber-300 shrink-0">
                     SIMULATED MODEL DATA
                   </span>
                 </div>
@@ -154,7 +154,7 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               {/* Tab Switcher */}
               <div className="flex items-center bg-[#ded8c7] p-0.5 rounded-lg border border-[#cdc7b5] text-xs font-mono">
                 <button
@@ -234,14 +234,14 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
                       className="px-2.5 py-1 bg-[#ded8c7] hover:bg-[#d5cebd] disabled:opacity-50 disabled:cursor-not-allowed border border-[#cdc7b5] rounded text-neutral-800 font-bold transition-colors flex items-center gap-1.5"
                       title="Copy tab-delimited data to clipboard for Excel"
                     >
-                      {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copied ? <Check className="w-3.5 h-3.5 text-amber-600" /> : <Copy className="w-3.5 h-3.5" />}
                       <span>{copied ? 'Copied TSV!' : 'Copy to Excel'}</span>
                     </button>
 
                     <button
                       onClick={handleDownloadCsv}
                       disabled={!hasRecordedData}
-                      className="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded font-bold transition-colors flex items-center gap-1.5 shadow-xs"
+                      className="px-3 py-1 bg-[#141416] hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded font-bold transition-colors flex items-center gap-1.5 shadow-xs"
                       title="Download full dataset as .csv file"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -357,7 +357,7 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
                     </div>
                     <div>
                       <span className="text-neutral-500 font-mono text-[11px] uppercase">Apparatus Grade:</span>{' '}
-                      <span className="font-mono font-bold text-emerald-700">Virtual apparatus; no calibration tolerance modeled</span>
+                      <span className="font-mono font-bold text-amber-700">Virtual apparatus; no calibration tolerance modeled</span>
                     </div>
                     <div>
                       <span className="text-neutral-500 font-mono text-[11px] uppercase">Analysis Timestamp:</span>{' '}
@@ -387,7 +387,7 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
                     </div>
                     <div>
                       <div className="text-[10px] font-mono text-neutral-500 uppercase">Titre deviation from target</div>
-                      <div className="text-lg font-bold font-mono text-emerald-700">
+                      <div className="text-lg font-bold font-mono text-amber-700">
                         {Math.abs(titrationState.dispensedVolume - currentEquivalenceVolume) <= 0.25
                           ? 'Within ±0.25 mL target band'
                           : `${(
@@ -427,7 +427,7 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
               <button
                 onClick={handleDownloadCsv}
                 disabled={!hasRecordedData}
-                className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded font-mono text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+                className="px-4 py-1.5 bg-[#141416] hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded font-mono text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export Dataset (.csv)</span>
