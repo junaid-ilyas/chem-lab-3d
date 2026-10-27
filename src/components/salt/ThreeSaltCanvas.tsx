@@ -64,6 +64,10 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
   // Expose triggering flame test from parent button
   useEffect(() => {
     if (saltState.isFlameTestRunning && !animStateRef.current.isFlameTesting) {
+      // Each automatic run must start with a clean wand so a previous tube
+      // cannot determine the flame color for the newly selected tube.
+      animStateRef.current.coatedCation = null;
+      animStateRef.current.coatedColor = 0x1d4ed8;
       animStateRef.current.isFlameTesting = true;
       animStateRef.current.flameTestProgress = 0;
       wandInsideTubeRef.current = null;
@@ -474,6 +478,8 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       animStateRef.current.isFlameTesting = false;
       animStateRef.current.flameTestProgress = -1;
       animStateRef.current.isManualDragging = false;
+      animStateRef.current.coatedCation = null;
+      animStateRef.current.coatedColor = 0x1d4ed8;
       wandInsideTubeRef.current = null;
       wandGroup.position.copy(wandRestPos);
       wandGroup.rotation.copy(wandRestRot);
@@ -872,8 +878,8 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         let targetFlameColor = 0x38bdf8; // Default oxidizing blue
         let targetCoreColor = 0x0284c7;
 
-        if (isLoopInFlame && (animStateRef.current.coatedCation || activeTube.cation)) {
-          // Flaring with atomic emission color of active salt!
+        if (isLoopInFlame && animStateRef.current.coatedCation) {
+          // Only a coated wand produces the atomic emission color.
           targetFlameColor = flameProfile.flameThreeColor;
           targetCoreColor = 0xfef08a;
           flameLight.intensity = 2.4 + Math.sin(elapsed * 25.0) * 0.4;
@@ -1007,8 +1013,8 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         </span>
 
         {isWandDipped && coatedCationLabel && (
-          <span className="ml-1 px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/50 text-[10px] font-bold text-emerald-300 flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+          <span className="ml-1 px-2 py-0.5 rounded bg-amber-950/80 border border-amber-500/50 text-[10px] font-bold text-amber-300 flex items-center gap-1">
+            <CheckCircle2 className="w-3 h-3 text-amber-400" />
             <span>Coated: {coatedCationLabel}</span>
           </span>
         )}

@@ -1,0 +1,206 @@
+{
+  "DEVELOPMENT_WORKFLOW.md": {
+    "size": 2981,
+    "mtime_ns": 1792776731967609400,
+    "indexed_at_ns": 1793088269810867000,
+    "word_count": 425
+  },
+  "README.md": {
+    "size": 3036,
+    "mtime_ns": 1792680304939270800,
+    "indexed_at_ns": 1793088269815641600,
+    "word_count": 486
+  },
+  "index.html": {
+    "size": 1421,
+    "mtime_ns": 1792498638000000000,
+    "indexed_at_ns": 1793088269824846600,
+    "word_count": 104
+  },
+  "metadata.json": {
+    "size": 359,
+    "mtime_ns": 1792498638000000000,
+    "indexed_at_ns": 1793088269829898000,
+    "word_count": 33
+  },
+  "package.json": {
+    "size": 1231,
+    "mtime_ns": 1792679537137815200,
+    "indexed_at_ns": 1793088269832240100,
+    "word_count": 106
+  },
+  "server.ts": {
+    "size": 6222,
+    "mtime_ns": 1792679885673734600,
+    "indexed_at_ns": 1793088269844874700,
+    "word_count": 748
+  },
+  "src/App.tsx": {
+    "size": 51481,
+    "mtime_ns": 1792776681558125200,
+    "indexed_at_ns": 1793088269847569300,
+    "word_count": 3907
+  },
+  "src/components/ApparatusCatalog.tsx": {
+    "size": 9325,
+    "mtime_ns": 1792679662210685800,
+    "indexed_at_ns": 1793088269852730400,
+    "word_count": 903
+  },
+  "src/components/DigitalPhMeter.tsx": {
+    "size": 4909,
+    "mtime_ns": 1792679661984215700,
+    "indexed_at_ns": 1793088269861872400,
+    "word_count": 408
+  },
+  "src/components/EvaluationDossierModal.tsx": {
+    "size": 15780,
+    "mtime_ns": 1792865183458887400,
+    "indexed_at_ns": 1793088269866477000,
+    "word_count": 1280
+  },
+  "src/components/IndicatorSelector.tsx": {
+    "size": 7315,
+    "mtime_ns": 1792950347792791000,
+    "indexed_at_ns": 1793088269870901000,
+    "word_count": 573
+  },
+  "src/components/LabNotebookModal.tsx": {
+    "size": 21452,
+    "mtime_ns": 1792951439317509400,
+    "indexed_at_ns": 1793088269873983300,
+    "word_count": 1476
+  },
+  "src/components/MeniscusZoomBox.tsx": {
+    "size": 22582,
+    "mtime_ns": 1792950959016393100,
+    "indexed_at_ns": 1793088269877982900,
+    "word_count": 1948
+  },
+  "src/components/ThreeLabCanvas.tsx": {
+    "size": 59837,
+    "mtime_ns": 1792950803407729900,
+    "indexed_at_ns": 1793088269883163400,
+    "word_count": 6099
+  },
+  "src/components/TitrationChart.tsx": {
+    "size": 26606,
+    "mtime_ns": 1792865243693225100,
+    "indexed_at_ns": 1793088269886645600,
+    "word_count": 2331
+  },
+  "src/components/UnknownSampleModal.tsx": {
+    "size": 17000,
+    "mtime_ns": 1792680267704554300,
+    "indexed_at_ns": 1793088269890912500,
+    "word_count": 1135
+  },
+  "src/components/salt/PrecipitateZoomBox.tsx": {
+    "size": 7387,
+    "mtime_ns": 1792498638000000000,
+    "indexed_at_ns": 1793088269893454500,
+    "word_count": 653
+  },
+  "src/components/salt/ReagentCarouselBar.tsx": {
+    "size": 7583,
+    "mtime_ns": 1792498638000000000,
+    "indexed_at_ns": 1793088269898733000,
+    "word_count": 650
+  },
+  "src/components/salt/SaltSidebar.tsx": {
+    "size": 17561,
+    "mtime_ns": 1792865691684752500,
+    "indexed_at_ns": 1793088269901078400,
+    "word_count": 1328
+  },
+  "src/components/salt/ThreeSaltCanvas.tsx": {
+    "size": 40357,
+    "mtime_ns": 1793033608001054600,
+    "indexed_at_ns": 1793088269901078400,
+    "word_count": 3742
+  },
+  "src/components/salt/UnknownSaltModal.tsx": {
+    "size": 20046,
+    "mtime_ns": 1792865668418002000,
+    "indexed_at_ns": 1793088269901078400,
+    "word_count": 1383
+  },
+  "src/main.tsx": {
+    "size": 159,
+    "mtime_ns": 1792498638000000000,
+    "indexed_at_ns": 1793088269901078400,
+    "word_count": 12
+  },
+  "src/services/audioEngine.ts": {
+    "size": 5807,
+    "mtime_ns": 1792498638000000000,
+    "indexed_at_ns": 1793088269901078400,
+    "word_count": 498
+  },
+  "src/services/chemistryKinetics.test.ts": {
+    "size": 1575,
+    "mtime_ns": 1792679562066974800,
+    "indexed_at_ns": 1793088269916086700,
+    "word_count": 165
+  },
+  "src/services/chemistryKinetics.ts": {
+    "size": 13895,
+    "mtime_ns": 1792950347757524500,
+    "indexed_at_ns": 1793088269917082800,
+    "word_count": 1541
+  },
+  "src/services/dataExport.ts": {
+    "size": 4553,
+    "mtime_ns": 1792679662344969800,
+    "indexed_at_ns": 1793088269919729700,
+    "word_count": 471
+  },
+  "src/services/opticalParallax.ts": {
+    "size": 4023,
+    "mtime_ns": 1792498638000000000,
+    "indexed_at_ns": 1793088269922033900,
+    "word_count": 535
+  },
+  "src/services/saltChemistry.ts": {
+    "size": 12420,
+    "mtime_ns": 1792865691643751700,
+    "indexed_at_ns": 1793088269924095900,
+    "word_count": 1282
+  },
+  "src/services/unknownSalts.ts": {
+    "size": 9198,
+    "mtime_ns": 1792865667840483300,
+    "indexed_at_ns": 1793088269926201400,
+    "word_count": 935
+  },
+  "src/services/unknownSamples.ts": {
+    "size": 6592,
+    "mtime_ns": 1792680267302735200,
+    "indexed_at_ns": 1793088269929524400,
+    "word_count": 684
+  },
+  "src/types/lab.ts": {
+    "size": 2132,
+    "mtime_ns": 1792865135579226000,
+    "indexed_at_ns": 1793088269932888500,
+    "word_count": 237
+  },
+  "src/types/salt.ts": {
+    "size": 2189,
+    "mtime_ns": 1792498638000000000,
+    "indexed_at_ns": 1793088269932888500,
+    "word_count": 239
+  },
+  "tsconfig.json": {
+    "size": 538,
+    "mtime_ns": 1792498638000000000,
+    "indexed_at_ns": 1793088269936496200,
+    "word_count": 44
+  },
+  "vite.config.ts": {
+    "size": 705,
+    "mtime_ns": 1792498638000000000,
+    "indexed_at_ns": 1793088269938422000,
+    "word_count": 90
+  }
+}
