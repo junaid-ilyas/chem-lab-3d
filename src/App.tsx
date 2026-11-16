@@ -26,7 +26,6 @@ import { MeniscusZoomBox } from './components/MeniscusZoomBox';
 import { TitrationChart } from './components/TitrationChart';
 import { EvaluationDossierModal } from './components/EvaluationDossierModal';
 import { UnknownSampleModal } from './components/UnknownSampleModal';
-import { UnknownSaltModal } from './components/salt/UnknownSaltModal';
 import { LabNotebookModal } from './components/LabNotebookModal';
 import { ApparatusCatalog } from './components/ApparatusCatalog';
 import { IndicatorSelector } from './components/IndicatorSelector';
@@ -34,19 +33,63 @@ import { ThreeSaltCanvas } from './components/salt/ThreeSaltCanvas';
 import { PrecipitateZoomBox } from './components/salt/PrecipitateZoomBox';
 import { ReagentCarouselBar } from './components/salt/ReagentCarouselBar';
 import { SaltSidebar } from './components/salt/SaltSidebar';
+import { UnknownSaltModal } from './components/salt/UnknownSaltModal';
 import { SaltAnalysisState, ReagentType, CationType } from './types/salt';
 import {
   INITIAL_TEST_TUBES,
   INITIAL_SALT_LEDGER,
   FLAME_EMISSIONS,
+  SALT_PRESETS,
   SaltPreset,
   simulateReagentAddition,
+  buildSaltVerificationLedger,
 } from './services/saltChemistry';
 import {
   UNKNOWN_SALTS,
   UnknownSaltId,
   SaltEvaluationResult,
 } from './services/unknownSalts';
+import {
+  CrystallizationSolute,
+  CoolingMode,
+  CrystallizationState,
+} from './types/crystallization';
+import {
+  INITIAL_CRYSTALLIZATION_STATE,
+  SOLUTE_PROFILES,
+  calculateMaxSoluteCapacityG,
+} from './services/crystallizationChemistry';
+import { ThreeCrystallizationCanvas } from './components/crystallization/ThreeCrystallizationCanvas';
+import { CrystalMorphologyZoomBox } from './components/crystallization/CrystalMorphologyZoomBox';
+import { SolubilityCurveChart } from './components/crystallization/SolubilityCurveChart';
+import { CrystallizationControlBar } from './components/crystallization/CrystallizationControlBar';
+import { CrystallizationSidebar } from './components/crystallization/CrystallizationSidebar';
+import { CrystallizationDossierModal } from './components/crystallization/CrystallizationDossierModal';
+import {
+  BinaryMixtureId,
+  DistillationApparatusMode,
+  DistillationEvaluationResult,
+  DistillationState,
+  ReceiverCutId,
+  UnknownDistillationId,
+} from './types/distillation';
+import {
+  BINARY_MIXTURES,
+  HeaterPowerSchema,
+  MixtureIdSchema,
+  ApparatusModeSchema,
+  ReceiverCutSchema,
+  advanceDistillationPhysics,
+  createInitialDistillationState,
+} from './services/distillationChemistry';
+import { UNKNOWN_DISTILLATIONS } from './services/unknownDistillations';
+import { generateDistillationCsv } from './services/dataExport';
+import { ThreeDistillationCanvas } from './components/distillation/ThreeDistillationCanvas';
+import { DistillationCurveChart } from './components/distillation/DistillationCurveChart';
+import { RefractometerZoomBox } from './components/distillation/RefractometerZoomBox';
+import { DistillationSidebar } from './components/distillation/DistillationSidebar';
+import { DistillationControlBar } from './components/distillation/DistillationControlBar';
+import { UnknownDistillationModal } from './components/distillation/UnknownDistillationModal';
 
 export default function App() {
   // Navigation & Mode
@@ -63,6 +106,7 @@ export default function App() {
   const [integrityScore, setIntegrityScore] = useState<number>(100);
   const [buretteAnchor, setBuretteAnchor] = useState<BuretteAnchor | null>(null);
   const hasTriggeredChime = useRef(false);
+  const filtrationTimerRef = useRef<number | null>(null);
 
   // Titration Simulation State
   const [titrationState, setTitrationState] = useState<TitrationState>({
@@ -89,19 +133,18 @@ export default function App() {
 
   // Salt Analysis Simulation State (Experiment 02)
   const [saltState, setSaltState] = useState<SaltAnalysisState>({
-    activeSaltCode: 'Unknown Salt M-04',
+    activeSaltCode: 'Copper(II) Sulfate [CuSO₄]',
     activeCation: 'Cu2+',
     activeAnion: 'SO4_2-',
     activeTubeIndex: 0,
     tubes: INITIAL_TEST_TUBES,
     bunsenMode: 'oxidizing',
     airVaneAngleDeg: 65,
-    isNichromeInFlame: false,
     isFlameTestRunning: false,
     isDropperActive: false,
     dropperReagent: null,
     reagentMode: 'dropwise',
-    protocolStep: 2,
+    protocolStep: 3,
     verificationLedger: INITIAL_SALT_LEDGER,
     integrityScore: 100,
     spectroscopyWavelengthNm: 515.2,
@@ -109,12 +152,316 @@ export default function App() {
   });
   const [activeTubeAnchor, setActiveTubeAnchor] = useState<{ x: number; y: number; visible: boolean } | null>(null);
 
-  const [isUnknownSaltModalOpen, setIsUnknownSaltModalOpen] = useState(false);
+  // Unknown Salt Forensic Challenge State (Experiment 02)
+  const [isUnknownSaltModalOpen, setIsUnknownSaltModalOpen] = useState<boolean>(false);
   const [activeUnknownSaltId, setActiveUnknownSaltId] = useState<UnknownSaltId>('mystery_x1');
-  const [isUnknownSaltMode, setIsUnknownSaltMode] = useState(false);
+  const [isUnknownSaltMode, setIsUnknownSaltMode] = useState<boolean>(false);
   const [unknownSaltEvaluation, setUnknownSaltEvaluation] = useState<SaltEvaluationResult | null>(null);
 
+  // Crystallization Simulation State (Experiment 03)
+  const [crystallizationState, setCrystallizationState] = useState<CrystallizationState>(INITIAL_CRYSTALLIZATION_STATE);
+  const [isCrystallizationDossierOpen, setIsCrystallizationDossierOpen] = useState<boolean>(false);
+  const [beakerAnchor, setBeakerAnchor] = useState<{ x: number; y: number; visible: boolean } | null>(null);
+
+  // Distillation Simulation State (Experiment 04)
+  const [distillationState, setDistillationState] = useState<DistillationState>(() =>
+    createInitialDistillationState('acetone_water', 'fractional', 0.5, 50.0)
+  );
+  const [isUnknownDistillationMode, setIsUnknownDistillationMode] = useState<boolean>(false);
+  const [activeUnknownDistId, setActiveUnknownDistId] = useState<UnknownDistillationId>('unknown_d1');
+  const [isUnknownDistModalOpen, setIsUnknownDistModalOpen] = useState<boolean>(false);
+  const [, setUnknownDistEvaluation] = useState<DistillationEvaluationResult | null>(null);
+  const [distillationAnchor, setDistillationAnchor] = useState<{
+    x: number;
+    y: number;
+    visible: boolean;
+  } | null>(null);
+
+  // Distillation Real-time VLE & Rayleigh Kinetics Loop
+  useEffect(() => {
+    if (activeExperiment !== 'distillation') return;
+    const interval = setInterval(() => {
+      setDistillationState((prev) => advanceDistillationPhysics(prev, 0.2));
+    }, 200);
+    return () => clearInterval(interval);
+  }, [activeExperiment]);
+
+  // Crystallization Real-time Thermal & Dissolution Kinetics Loop
+  useEffect(() => {
+    if (activeExperiment !== 'crystallization') return;
+
+    const interval = setInterval(() => {
+      setCrystallizationState((prev) => {
+        let newTemp = prev.temperatureC;
+        let newSolventMl = prev.solventVolumeMl;
+        let newIsIceBath = prev.isIceBathMounted;
+        let newDissolved = prev.dissolvedSoluteG;
+        let newUndissolved = prev.undissolvedSoluteG;
+        let newCrystallized = prev.crystallizedMassG;
+        let newGrowthProgress = prev.growthProgress;
+        let newProtocolStep = prev.protocolStep;
+
+        // 1. Heating dynamics & 100°C boil-off evaporation
+        if (prev.burnerIntensity === 'high') {
+          newTemp = Math.min(100.0, newTemp + 1.2);
+          if (newTemp >= 99.5 && prev.filtrationStatus === 'idle') {
+            newSolventMl = Math.max(15.0, Number((newSolventMl - 0.15).toFixed(2)));
+          }
+          if (newTemp > 85 && Math.random() < 0.25) {
+            audioEngine.playBoilingSimmer();
+          }
+        } else if (prev.burnerIntensity === 'low') {
+          if (newTemp < 75.0) newTemp = Math.min(75.0, newTemp + 0.6);
+          else if (newTemp > 75.0) newTemp = Math.max(75.0, newTemp - 0.3);
+        }
+
+        // 2. Cooling dynamics
+        if (prev.coolingMode === 'slow_bench') {
+          newIsIceBath = false;
+          newTemp = Math.max(22.0, newTemp - 0.45);
+        } else if (prev.coolingMode === 'ice_bath') {
+          newIsIceBath = true;
+          newTemp = Math.max(2.0, newTemp - 1.6);
+        } else if (prev.burnerIntensity === 'off') {
+          newIsIceBath = false;
+          if (newTemp > 22.0) newTemp = Math.max(22.0, newTemp - 0.2);
+        }
+
+        // 3. Dissolution kinetics (when heating with undissolved solid)
+        const profile = SOLUTE_PROFILES[prev.solute];
+        const maxCapacity = (profile.solubilityCurve(newTemp) * newSolventMl) / 100.0;
+
+        if (newUndissolved > 0 && newDissolved < maxCapacity) {
+          const needed = maxCapacity - newDissolved;
+          const dissolveRate = Math.min(
+            newUndissolved,
+            needed,
+            Math.max(0.15, (newTemp / 100.0) * 2.2)
+          );
+          newDissolved += dissolveRate;
+          newUndissolved -= dissolveRate;
+        } else if (prev.burnerIntensity !== 'off' && newDissolved > maxCapacity) {
+          const excess = Math.min(newDissolved - maxCapacity, 0.25);
+          newDissolved -= excess;
+          newUndissolved += excess;
+        }
+
+        if (newUndissolved <= 0.2 && newTemp >= 80 && newProtocolStep === 1) {
+          newProtocolStep = 2;
+        }
+
+        // 4. Crystallization nucleation and growth kinetics
+        if (prev.coolingMode !== 'none') {
+          if (newProtocolStep === 2) newProtocolStep = 3;
+
+          const satLimit = (profile.solubilityCurve(newTemp) * newSolventMl) / 100.0;
+          const supersaturatedAmount = Math.max(0, newDissolved - satLimit);
+
+          const nucleationThreshold = Math.min(2.0, prev.crudeMassG * 0.15);
+          const canNucleate = prev.hasSeedCrystal || supersaturatedAmount > nucleationThreshold;
+
+          if (canNucleate && supersaturatedAmount > 0) {
+            const growthRate = prev.coolingMode === 'ice_bath' ? 0.8 : 0.35;
+            const deltaCrystallized = Math.min(supersaturatedAmount, growthRate);
+            newCrystallized += deltaCrystallized;
+            newDissolved -= deltaCrystallized;
+
+            const theoreticalPure = (prev.crudeMassG * profile.initialPurityPct) / 100.0;
+            newGrowthProgress = Math.min(1.0, newCrystallized / (theoreticalPure || 1.0));
+
+            if (newGrowthProgress >= 0.3 && newProtocolStep === 3) {
+              newProtocolStep = 4;
+            }
+          }
+        }
+
+        const roundedTemp = Number(newTemp.toFixed(1));
+        const nextMinTempReached =
+          prev.coolingMode !== 'none'
+            ? Math.min(prev.minTempReachedC, roundedTemp)
+            : newCrystallized <= 0.01 && prev.burnerIntensity !== 'off'
+            ? roundedTemp
+            : prev.minTempReachedC;
+
+        return {
+          ...prev,
+          temperatureC: roundedTemp,
+          solventVolumeMl: newSolventMl,
+          minTempReachedC: nextMinTempReached,
+          isIceBathMounted: newIsIceBath,
+          dissolvedSoluteG: Number(newDissolved.toFixed(2)),
+          undissolvedSoluteG: Number(Math.max(0, newUndissolved).toFixed(2)),
+          crystallizedMassG: Number(newCrystallized.toFixed(2)),
+          growthProgress: Number(newGrowthProgress.toFixed(3)),
+          protocolStep: newProtocolStep,
+        };
+      });
+    }, 500);
+
+    return () => clearInterval(interval);
+  }, [activeExperiment]);
+
+  const handleSelectCrystallizationSolute = useCallback((solute: CrystallizationSolute) => {
+    if (filtrationTimerRef.current !== null) {
+      window.clearTimeout(filtrationTimerRef.current);
+      filtrationTimerRef.current = null;
+    }
+    const profile = SOLUTE_PROFILES[solute];
+    const initialSolventMl = solute === 'benzoic_acid' ? 55.0 : 28.0;
+    const initialDissolvedG = Math.min(
+      profile.crudeMassDefaultG,
+      Number(calculateMaxSoluteCapacityG(solute, 22.0, initialSolventMl).toFixed(2))
+    );
+    const initialUndissolvedG = Number(Math.max(0, profile.crudeMassDefaultG - initialDissolvedG).toFixed(2));
+    setCrystallizationState({
+      ...INITIAL_CRYSTALLIZATION_STATE,
+      solute,
+      crudeMassG: profile.crudeMassDefaultG,
+      solventVolumeMl: initialSolventMl,
+      dissolvedSoluteG: initialDissolvedG,
+      undissolvedSoluteG: initialUndissolvedG,
+    });
+    audioEngine.playGlassClink();
+  }, []);
+
+  const handleSetCrystallizationBurner = useCallback((intensity: 'off' | 'low' | 'high') => {
+    if (intensity !== 'off' && filtrationTimerRef.current !== null) {
+      window.clearTimeout(filtrationTimerRef.current);
+      filtrationTimerRef.current = null;
+    }
+    setCrystallizationState((prev) => {
+      const isReheatingAfterFilter = intensity !== 'off' && prev.filtrationStatus === 'filtered';
+      return {
+        ...prev,
+        burnerIntensity: intensity,
+        filtrationStatus: isReheatingAfterFilter ? 'idle' : prev.filtrationStatus,
+        hasColdWash: isReheatingAfterFilter ? false : prev.hasColdWash,
+        isWeighedOnWatchGlass: isReheatingAfterFilter ? false : prev.isWeighedOnWatchGlass,
+        minTempReachedC: isReheatingAfterFilter ? prev.temperatureC : prev.minTempReachedC,
+        protocolStep: isReheatingAfterFilter ? 1 : prev.protocolStep,
+        crystallizedMassG: isReheatingAfterFilter ? 0 : prev.crystallizedMassG,
+        growthProgress: isReheatingAfterFilter ? 0 : prev.growthProgress,
+        coolingMode: intensity !== 'off' ? 'none' : prev.coolingMode,
+        isIceBathMounted: intensity !== 'off' ? false : prev.isIceBathMounted,
+      };
+    });
+    if (intensity !== 'off') {
+      audioEngine.playFlameWhoosh();
+    } else {
+      audioEngine.playStopcockClick();
+    }
+  }, []);
+
+  const handleAddCrystallizationSolvent = useCallback((volumeMl: number) => {
+    setCrystallizationState((prev) => ({
+      ...prev,
+      solventVolumeMl: prev.solventVolumeMl + volumeMl,
+      filtrationStatus: prev.filtrationStatus === 'filtered' ? 'idle' : prev.filtrationStatus,
+      hasColdWash: prev.filtrationStatus === 'filtered' ? false : prev.hasColdWash,
+      isWeighedOnWatchGlass: prev.filtrationStatus === 'filtered' ? false : prev.isWeighedOnWatchGlass,
+      protocolStep: prev.filtrationStatus === 'filtered' ? 1 : prev.protocolStep,
+    }));
+    audioEngine.playDropPlink();
+  }, []);
+
+  const handleSetCrystallizationCooling = useCallback((mode: CoolingMode) => {
+    setCrystallizationState((prev) => ({
+      ...prev,
+      coolingMode: mode,
+      burnerIntensity: mode !== 'none' ? 'off' : prev.burnerIntensity,
+      isIceBathMounted: mode === 'ice_bath',
+      protocolStep: prev.protocolStep < 3 ? 3 : prev.protocolStep,
+    }));
+    audioEngine.playGlassClink();
+  }, []);
+
+  const handleAddSeedCrystal = useCallback(() => {
+    setCrystallizationState((prev) => ({ ...prev, hasSeedCrystal: true }));
+    audioEngine.playDropPlink();
+  }, []);
+
+  const handleHotGravityFilter = useCallback(() => {
+    setCrystallizationState((prev) => {
+      const trappedLoss = Number(prev.undissolvedSoluteG.toFixed(2));
+      return {
+        ...prev,
+        isHotFiltered: true,
+        undissolvedSoluteG: 0.0,
+        hotFilterLossG: Number((prev.hotFilterLossG + trappedLoss).toFixed(2)),
+        integrityScore:
+          trappedLoss > 0.3 ? Math.max(0, prev.integrityScore - 5) : prev.integrityScore,
+        protocolStep: Math.max(prev.protocolStep, 3),
+      };
+    });
+    audioEngine.playLiquidDip();
+  }, []);
+
+  const handleStartVacuumFiltration = useCallback(() => {
+    if (filtrationTimerRef.current !== null) {
+      window.clearTimeout(filtrationTimerRef.current);
+    }
+    setCrystallizationState((prev) => ({
+      ...prev,
+      filtrationStatus: 'filtering',
+      filtrateVolumeMl: prev.solventVolumeMl * 0.85,
+      collectedCrystalMassG: prev.crystallizedMassG,
+    }));
+    audioEngine.playVacuumHiss();
+
+    filtrationTimerRef.current = window.setTimeout(() => {
+      filtrationTimerRef.current = null;
+      setCrystallizationState((prev) => ({
+        ...prev,
+        filtrationStatus: 'filtered',
+        protocolStep: Math.max(prev.protocolStep, 4),
+      }));
+      audioEngine.playSuccessChime();
+    }, 3200);
+  }, []);
+
+  const handleWashCrystals = useCallback(() => {
+    setCrystallizationState((prev) => {
+      if (prev.hasColdWash || prev.filtrationStatus !== 'filtered' || prev.isWeighedOnWatchGlass) {
+        return prev;
+      }
+      const baseMass =
+        prev.collectedCrystalMassG > 0 ? prev.collectedCrystalMassG : prev.crystallizedMassG;
+      const washedMass = Number((baseMass * 0.985).toFixed(2));
+      return {
+        ...prev,
+        hasColdWash: true,
+        collectedCrystalMassG: washedMass,
+        crystallizedMassG: washedMass,
+        integrityScore: Math.min(100, prev.integrityScore + 5),
+      };
+    });
+    audioEngine.playDropPlink();
+  }, []);
+
+  const handleWeighOnWatchGlass = useCallback(() => {
+    setCrystallizationState((prev) => ({
+      ...prev,
+      isWeighedOnWatchGlass: true,
+      collectedCrystalMassG:
+        prev.collectedCrystalMassG > 0 ? prev.collectedCrystalMassG : prev.crystallizedMassG,
+      protocolStep: 5,
+      integrityScore: Math.min(100, prev.integrityScore + 5),
+    }));
+    audioEngine.playSuccessChime();
+  }, []);
+
+  const handleResetCrystallization = useCallback(() => {
+    if (filtrationTimerRef.current !== null) {
+      window.clearTimeout(filtrationTimerRef.current);
+      filtrationTimerRef.current = null;
+    }
+    setCrystallizationState(INITIAL_CRYSTALLIZATION_STATE);
+    audioEngine.playGlassClink();
+  }, []);
+
   const activeSaltTube = saltState.tubes[saltState.activeTubeIndex] || saltState.tubes[0];
+  const isMaskedUnknownActive = isUnknownSaltMode && saltState.activeTubeIndex === 0;
+  const saltProtocol = buildSaltVerificationLedger(activeSaltTube, isMaskedUnknownActive);
 
   const handleApplyUnknownSaltToLab = useCallback((sampleId: UnknownSaltId) => {
     setActiveUnknownSaltId(sampleId);
@@ -128,101 +475,139 @@ export default function App() {
         cation: sample.trueCation,
         anion: sample.trueAnion,
         saltName: `${sample.displayName} (Unidentified Aliquot)`,
+        fluidVolumeMl: 4.5,
         fluidColorHex: sample.fluidColorHex,
         fluidThreeColor: sample.fluidThreeColor,
         hasPrecipitate: false,
         precipitate: null,
+        hasEffervescence: false,
+        effervescenceGas: undefined,
         addedReagents: [],
+        hasFlameTested: false,
+        isFlameActive: false,
         label: `Tube 1 (${sample.code})`,
       };
 
-      const flame = FLAME_EMISSIONS[sample.trueCation] || FLAME_EMISSIONS['Cu2+'];
+      const protocol = buildSaltVerificationLedger(newTubes[0], true);
       audioEngine.playLiquidDip();
+
       return {
         ...prev,
         activeTubeIndex: 0,
         tubes: newTubes,
         activeCation: sample.trueCation,
         activeAnion: sample.trueAnion,
-        spectroscopyWavelengthNm: flame.wavelengthNm,
-        flameLabel: flame.label,
-        activeSaltCode: `${sample.displayName} [${sample.code}]`,
+        spectroscopyWavelengthNm: 0,
+        flameLabel: 'Untested — Run Flame Test',
+        activeSaltCode: `${sample.code} [UNIDENTIFIED]`,
+        lastReactionNote: `Mystery aliquot ${sample.code} loaded in Tube 1. Run flame & wet reagent tests.`,
+        protocolStep: protocol.protocolStep,
+        verificationLedger: protocol.ledger,
       };
     });
-  }, []);
-
-  const handleSelectSaltPreset = useCallback((preset: SaltPreset) => {
-    setSaltState((prev) => {
-      const newTubes = [...prev.tubes];
-      newTubes[prev.activeTubeIndex] = {
-        ...newTubes[prev.activeTubeIndex],
-        cation: preset.cation,
-        anion: preset.anion,
-        saltName: `${preset.name} (${preset.formula})`,
-        fluidColorHex: preset.fluidColorHex,
-        fluidThreeColor: preset.fluidThreeColor,
-        hasPrecipitate: false,
-        precipitate: null,
-        addedReagents: [],
-        label: `Tube ${prev.activeTubeIndex + 1} (${preset.formula})`,
-      };
-      const flame = FLAME_EMISSIONS[preset.cation];
-      return {
-        ...prev,
-        tubes: newTubes,
-        activeCation: preset.cation,
-        activeAnion: preset.anion,
-        spectroscopyWavelengthNm: flame.wavelengthNm,
-        flameLabel: flame.label,
-        activeSaltCode: `${preset.name} [${preset.formula}]`,
-      };
-    });
-    audioEngine.playLiquidDip();
   }, []);
 
   const handleSelectSaltTube = useCallback((index: number) => {
     setSaltState((prev) => {
       const selected = prev.tubes[index] || prev.tubes[0];
-      const flame = FLAME_EMISSIONS[selected.cation] || FLAME_EMISSIONS['Cu2+'];
+      const flame = FLAME_EMISSIONS[selected.cation] || FLAME_EMISSIONS['none'];
+      const tested = Boolean(selected.hasFlameTested);
+      const masked = isUnknownSaltMode && index === 0;
+      const protocol = buildSaltVerificationLedger(selected, masked);
       audioEngine.playGlassClink();
       return {
         ...prev,
         activeTubeIndex: index,
         activeCation: selected.cation,
         activeAnion: selected.anion,
-        spectroscopyWavelengthNm: flame.wavelengthNm,
-        flameLabel: flame.label,
+        spectroscopyWavelengthNm: tested ? flame.wavelengthNm : 0,
+        flameLabel: tested ? flame.label : 'Untested — Run Flame Test',
+        activeSaltCode: masked
+          ? `${UNKNOWN_SALTS[activeUnknownSaltId].code} [UNIDENTIFIED]`
+          : selected.saltName,
+        lastReactionNote: undefined,
+        protocolStep: protocol.protocolStep,
+        verificationLedger: protocol.ledger,
       };
     });
-  }, []);
+  }, [isUnknownSaltMode, activeUnknownSaltId]);
 
-  const handleTriggerFlameTest = useCallback(() => {
+  const handleSelectSaltPreset = useCallback((preset: SaltPreset) => {
+    const exitUnknown = saltState.activeTubeIndex === 0 && isUnknownSaltMode;
+    if (exitUnknown) {
+      setIsUnknownSaltMode(false);
+    }
+
     setSaltState((prev) => {
-      const selected = prev.tubes[prev.activeTubeIndex] || prev.tubes[0];
-      const flame = FLAME_EMISSIONS[selected.cation] || FLAME_EMISSIONS['Cu2+'];
-      audioEngine.playStopcockClick();
+      const newTubes = [...prev.tubes];
+      const cur = newTubes[prev.activeTubeIndex];
+      newTubes[prev.activeTubeIndex] = {
+        ...cur,
+        cation: preset.cation,
+        anion: preset.anion,
+        saltName: `${preset.name} (${preset.formula})`,
+        fluidVolumeMl: 4.5,
+        fluidColorHex: preset.fluidColorHex,
+        fluidThreeColor: preset.fluidThreeColor,
+        hasPrecipitate: false,
+        precipitate: null,
+        hasEffervescence: false,
+        effervescenceGas: undefined,
+        addedReagents: [],
+        hasFlameTested: false,
+        isFlameActive: false,
+        label: `Tube ${prev.activeTubeIndex + 1} (${preset.formula})`,
+      };
 
-      // Update ledger verification items
-      const newLedger = prev.verificationLedger.map((item) => {
-        if (item.id === '2') {
-          return { ...item, status: 'ok' as const, tag: '[OK] ✓' };
-        }
-        return item;
-      });
+      const masked = !exitUnknown && isUnknownSaltMode && prev.activeTubeIndex === 0;
+      const protocol = buildSaltVerificationLedger(newTubes[prev.activeTubeIndex], masked);
+      audioEngine.playLiquidDip();
 
       return {
         ...prev,
+        tubes: newTubes,
+        activeCation: preset.cation,
+        activeAnion: preset.anion,
+        spectroscopyWavelengthNm: 0,
+        flameLabel: 'Untested — Run Flame Test',
+        activeSaltCode: `${preset.name} [${preset.formula}]`,
+        lastReactionNote: `Loaded fresh ${preset.name} (${preset.formula}) into Tube ${prev.activeTubeIndex + 1}.`,
+        protocolStep: protocol.protocolStep,
+        verificationLedger: protocol.ledger,
+      };
+    });
+  }, [saltState.activeTubeIndex, isUnknownSaltMode]);
+
+  const handleTriggerFlameTest = useCallback(() => {
+    setSaltState((prev) => {
+      const newTubes = [...prev.tubes];
+      const currentTube = newTubes[prev.activeTubeIndex] || newTubes[0];
+      const updatedTube = {
+        ...currentTube,
+        hasFlameTested: true,
+        isFlameActive: true,
+      };
+      newTubes[prev.activeTubeIndex] = updatedTube;
+
+      const flame = FLAME_EMISSIONS[updatedTube.cation] || FLAME_EMISSIONS['none'];
+      const masked = isUnknownSaltMode && prev.activeTubeIndex === 0;
+      const protocol = buildSaltVerificationLedger(updatedTube, masked);
+      audioEngine.playStopcockClick();
+
+      return {
+        ...prev,
+        tubes: newTubes,
         isFlameTestRunning: true,
-        verificationLedger: newLedger,
+        protocolStep: protocol.protocolStep,
+        verificationLedger: protocol.ledger,
         spectroscopyWavelengthNm: flame.wavelengthNm,
         flameLabel: flame.label,
       };
     });
+  }, [isUnknownSaltMode]);
 
-    // Reset flame test flag after complete 8.0s realistic laboratory sequence
-    setTimeout(() => {
-      setSaltState((prev) => ({ ...prev, isFlameTestRunning: false }));
-    }, 8500);
+  const handleFlameTestComplete = useCallback(() => {
+    setSaltState((prev) => ({ ...prev, isFlameTestRunning: false }));
   }, []);
 
   const handleWandCoated = useCallback((cation: CationType, fluidColorHex: string) => {
@@ -236,27 +621,35 @@ export default function App() {
 
   const handleWandFlameIgnited = useCallback((cation: CationType) => {
     setSaltState((prev) => {
-      const flame = FLAME_EMISSIONS[cation] || FLAME_EMISSIONS['Cu2+'];
-      const newLedger = prev.verificationLedger.map((item) => {
-        if (item.id === '2') {
-          return { ...item, status: 'ok' as const, tag: '[OK] ✓' };
-        }
-        return item;
-      });
+      const newTubes = [...prev.tubes];
+      const currentTube = newTubes[prev.activeTubeIndex] || newTubes[0];
+      const updatedTube = {
+        ...currentTube,
+        hasFlameTested: true,
+        isFlameActive: true,
+      };
+      newTubes[prev.activeTubeIndex] = updatedTube;
+
+      const flame = FLAME_EMISSIONS[cation] || FLAME_EMISSIONS['none'];
+      const masked = isUnknownSaltMode && prev.activeTubeIndex === 0;
+      const protocol = buildSaltVerificationLedger(updatedTube, masked);
+
       return {
         ...prev,
+        tubes: newTubes,
         spectroscopyWavelengthNm: flame.wavelengthNm,
         flameLabel: flame.label,
         wandState: 'in_flame',
-        verificationLedger: newLedger,
+        protocolStep: protocol.protocolStep,
+        verificationLedger: protocol.ledger,
       };
     });
-  }, []);
+  }, [isUnknownSaltMode]);
 
   const handleAddSaltReagent = useCallback((reagent: ReagentType) => {
     setSaltState((prev) => {
       const currentTube = prev.tubes[prev.activeTubeIndex];
-      const { updatedTube } = simulateReagentAddition(
+      const { updatedTube, reactionDescription } = simulateReagentAddition(
         currentTube,
         reagent,
         prev.reagentMode
@@ -265,25 +658,107 @@ export default function App() {
       newTubes[prev.activeTubeIndex] = updatedTube;
       audioEngine.playDropPlink();
 
-      const newLedger = prev.verificationLedger.map((item) => {
-        if (reagent === 'BaCl2' && item.id === '3') {
-          return { ...item, status: 'ok' as const, tag: '[OK] ✓' };
-        }
-        return item;
-      });
+      const masked = isUnknownSaltMode && prev.activeTubeIndex === 0;
+      const protocol = buildSaltVerificationLedger(updatedTube, masked);
 
       return {
         ...prev,
         tubes: newTubes,
         isDropperActive: true,
         dropperReagent: reagent,
-        verificationLedger: newLedger,
+        lastReactionNote: reactionDescription,
+        protocolStep: protocol.protocolStep,
+        verificationLedger: protocol.ledger,
       };
     });
 
     setTimeout(() => {
       setSaltState((prev) => ({ ...prev, isDropperActive: false, dropperReagent: null }));
     }, 1100);
+  }, [isUnknownSaltMode]);
+
+  const handleResetSaltTube = useCallback(() => {
+    setSaltState((prev) => {
+      const idx = prev.activeTubeIndex;
+      const cur = prev.tubes[idx] || prev.tubes[0];
+      const masked = isUnknownSaltMode && idx === 0;
+
+      let baseHex = cur.fluidColorHex;
+      let baseThree = cur.fluidThreeColor;
+      if (masked) {
+        const sample = UNKNOWN_SALTS[activeUnknownSaltId];
+        baseHex = sample.fluidColorHex;
+        baseThree = sample.fluidThreeColor;
+      } else {
+        const matchingPreset = SALT_PRESETS.find(
+          (p) => p.cation === cur.cation && p.anion === cur.anion
+        );
+        if (matchingPreset) {
+          baseHex = matchingPreset.fluidColorHex;
+          baseThree = matchingPreset.fluidThreeColor;
+        }
+      }
+
+      const freshTube = {
+        ...cur,
+        fluidVolumeMl: 4.5,
+        fluidColorHex: baseHex,
+        fluidThreeColor: baseThree,
+        hasPrecipitate: false,
+        precipitate: null,
+        hasEffervescence: false,
+        effervescenceGas: undefined,
+        addedReagents: [],
+        hasFlameTested: false,
+        isFlameActive: false,
+      };
+
+      const newTubes = [...prev.tubes];
+      newTubes[idx] = freshTube;
+      const protocol = buildSaltVerificationLedger(freshTube, masked);
+      audioEngine.playGlassClink();
+
+      return {
+        ...prev,
+        tubes: newTubes,
+        spectroscopyWavelengthNm: 0,
+        flameLabel: 'Untested — Run Flame Test',
+        lastReactionNote: `Washed & refilled Tube ${idx + 1} with fresh unreacted solution.`,
+        protocolStep: protocol.protocolStep,
+        verificationLedger: protocol.ledger,
+      };
+    });
+  }, [isUnknownSaltMode, activeUnknownSaltId]);
+
+  const handleResetSaltBench = useCallback(() => {
+    setIsUnknownSaltMode(false);
+    const defaultFlame = FLAME_EMISSIONS['Cu2+'];
+    const protocol = buildSaltVerificationLedger(INITIAL_TEST_TUBES[0], false);
+    audioEngine.playGlassClink();
+
+    setSaltState((prev) => ({
+      ...prev,
+      activeSaltCode: 'Copper(II) Sulfate [CuSO₄]',
+      activeCation: 'Cu2+',
+      activeAnion: 'SO4_2-',
+      activeTubeIndex: 0,
+      tubes: INITIAL_TEST_TUBES.map((t) => ({
+        ...t,
+        addedReagents: [...t.addedReagents],
+        precipitate: t.precipitate ? { ...t.precipitate } : null,
+      })),
+      isFlameTestRunning: false,
+      isDropperActive: false,
+      dropperReagent: null,
+      protocolStep: protocol.protocolStep,
+      verificationLedger: protocol.ledger,
+      spectroscopyWavelengthNm: defaultFlame.wavelengthNm,
+      flameLabel: defaultFlame.label,
+      lastReactionNote: 'Bench reset: all 4 test tubes restored to standard controls.',
+      wandCoatedCation: null,
+      wandCoatedColor: null,
+      wandState: 'resting',
+    }));
   }, []);
 
   const handleToggleSaltReagentMode = useCallback(() => {
@@ -305,6 +780,121 @@ export default function App() {
       };
     });
   }, []);
+
+  // Distillation Handlers (Experiment 04)
+  const handleDistillationSelectMixture = useCallback((id: BinaryMixtureId) => {
+    const validId = MixtureIdSchema.parse(id);
+    audioEngine.playGlassClink();
+    setIsUnknownDistillationMode(false);
+    setDistillationState((prev) =>
+      createInitialDistillationState(validId, prev.apparatusMode, 0.5, 50.0)
+    );
+  }, []);
+
+  const handleDistillationSelectMode = useCallback((mode: DistillationApparatusMode) => {
+    const validMode = ApparatusModeSchema.parse(mode);
+    audioEngine.playStopcockClick();
+    setDistillationState((prev) => ({
+      ...prev,
+      apparatusMode: validMode,
+      lastTelemetryNote:
+        validMode === 'fractional'
+          ? 'Vigreux fractionating column mounted (N = 5 theoretical plates).'
+          : 'Simple distillation head mounted (N = 1 equilibrium stage).',
+    }));
+  }, []);
+
+  const handleDistillationHeaterPower = useCallback((pct: number) => {
+    const validPct = HeaterPowerSchema.parse(pct);
+    audioEngine.playStopcockClick();
+    setDistillationState((prev) => ({
+      ...prev,
+      heaterPowerPct: validPct,
+      lastTelemetryNote:
+        validPct === 0
+          ? 'Heating mantle turned OFF.'
+          : `Heating mantle set to ${validPct}% thermal output.`,
+    }));
+  }, []);
+
+  const handleDistillationToggleWater = useCallback(() => {
+    audioEngine.playStopcockClick();
+    setDistillationState((prev) => {
+      const next = !prev.isCondenserWaterOn;
+      return {
+        ...prev,
+        isCondenserWaterOn: next,
+        lastTelemetryNote: next
+          ? 'Liebig condenser counter-current cooling water ON.'
+          : 'WARNING: Condenser cooling water turned OFF.',
+      };
+    });
+  }, []);
+
+  const handleDistillationAddChips = useCallback(() => {
+    audioEngine.playGlassClink();
+    setDistillationState((prev) => ({
+      ...prev,
+      hasBoilingChips: true,
+      lastTelemetryNote: 'Porous ceramic boiling chips charged into round-bottom flask.',
+    }));
+  }, []);
+
+  const handleDistillationSelectReceiver = useCallback((cut: ReceiverCutId) => {
+    const validCut = ReceiverCutSchema.parse(cut);
+    audioEngine.playStopcockClick();
+    setDistillationState((prev) => ({
+      ...prev,
+      activeReceiver: validCut,
+      lastTelemetryNote: `Cow adapter rotated to ${prev.receivers[validCut].label}.`,
+    }));
+  }, []);
+
+  const handleDistillationReset = useCallback(() => {
+    audioEngine.playGlassClink();
+    setDistillationState((prev) => {
+      if (isUnknownDistillationMode) {
+        const sample = UNKNOWN_DISTILLATIONS[activeUnknownDistId];
+        return createInitialDistillationState(
+          sample.trueMixtureId,
+          prev.apparatusMode,
+          sample.trueInitialVolatileMoleFrac,
+          sample.initialChargeMl
+        );
+      }
+      return createInitialDistillationState(prev.mixtureId, prev.apparatusMode, 0.5, 50.0);
+    });
+  }, [isUnknownDistillationMode, activeUnknownDistId]);
+
+  const handleApplyUnknownDistillation = useCallback((id: UnknownDistillationId) => {
+    const sample = UNKNOWN_DISTILLATIONS[id];
+    setActiveUnknownDistId(id);
+    setIsUnknownDistillationMode(true);
+    setUnknownDistEvaluation(null);
+    setDistillationState((prev) =>
+      createInitialDistillationState(
+        sample.trueMixtureId,
+        prev.apparatusMode,
+        sample.trueInitialVolatileMoleFrac,
+        sample.initialChargeMl
+      )
+    );
+  }, []);
+
+  const handleExportDistillationCsv = useCallback(() => {
+    audioEngine.playSuccessChime();
+    const mixName = BINARY_MIXTURES[distillationState.mixtureId].name;
+    const csv = generateDistillationCsv(
+      mixName,
+      distillationState.apparatusMode,
+      isUnknownDistillationMode,
+      distillationState.history
+    );
+    downloadTitrationCsv(
+      `chemlab_${isUnknownDistillationMode ? activeUnknownDistId : distillationState.mixtureId}_distillation.csv`,
+      csv
+    );
+  }, [distillationState, isUnknownDistillationMode, activeUnknownDistId]);
 
   // Calculate live pH and color
   const currentPh = calculateTitrationPh(
@@ -810,17 +1400,65 @@ export default function App() {
         {/* Optional Left Drawer: Apparatus Builder Catalog */}
         <ApparatusCatalog isOpen={isApparatusBuilder} />
 
-        {activeExperiment === 'salt' ? (
+        {activeExperiment === 'crystallization' ? (
+          <>
+            {/* Center: 3D Crystallization Viewport with Microscope Morphology Inset */}
+            <div className="flex-1 h-full relative bg-[#dad5c6] overflow-hidden">
+              <ThreeCrystallizationCanvas
+                state={crystallizationState}
+                onBeakerAnchorUpdate={setBeakerAnchor}
+              />
+
+              {/* Macro Microscopic Crystal Habit Inset Box with Leader Line */}
+              <CrystalMorphologyZoomBox
+                solute={crystallizationState.solute}
+                coolingMode={crystallizationState.coolingMode}
+                growthProgress={crystallizationState.growthProgress}
+                crystallizedMassG={
+                  crystallizationState.collectedCrystalMassG > 0
+                    ? crystallizationState.collectedCrystalMassG
+                    : crystallizationState.crystallizedMassG
+                }
+                temperatureC={crystallizationState.temperatureC}
+                filtrationStatus={crystallizationState.filtrationStatus}
+                isWeighedOnWatchGlass={crystallizationState.isWeighedOnWatchGlass}
+                hasColdWash={crystallizationState.hasColdWash}
+                anchor={beakerAnchor || undefined}
+              />
+
+              {/* Real-time Solubility Curve Phase Diagram (Top-Right HUD) */}
+              <div className="absolute top-4 right-4 sm:top-5 sm:right-6 md:right-8 w-72 sm:w-80 z-20 pointer-events-none">
+                <SolubilityCurveChart
+                  solute={crystallizationState.solute}
+                  currentTempC={crystallizationState.temperatureC}
+                  currentConcentrationGPer100Ml={
+                    (crystallizationState.dissolvedSoluteG / Math.max(1, crystallizationState.solventVolumeMl)) * 100
+                  }
+                  collapsible={true}
+                />
+              </div>
+
+            </div>
+
+            {/* Right Sidebar: Protocol, Solute Selector & Thermodynamics Ledger */}
+            <CrystallizationSidebar
+              state={crystallizationState}
+              onSelectSolute={handleSelectCrystallizationSolute}
+              onHotFilter={handleHotGravityFilter}
+              onOpenDossier={() => setIsCrystallizationDossierOpen(true)}
+            />
+          </>
+        ) : activeExperiment === 'salt' ? (
           <>
             {/* Center: 3D Salt Analysis Viewport with Precipitate Zoom Inset */}
             <div className="flex-1 h-full relative bg-[#dad5c6] overflow-hidden">
               <ThreeSaltCanvas
                 saltState={saltState}
                 onSelectTube={handleSelectSaltTube}
-                onTriggerFlameTest={handleTriggerFlameTest}
                 onActiveTubeAnchorUpdate={setActiveTubeAnchor}
                 onWandCoated={handleWandCoated}
                 onWandFlameIgnited={handleWandFlameIgnited}
+                onFlameTestComplete={handleFlameTestComplete}
               />
 
               {/* Macro Precipitate Zoom Inset Box with Leader Line (matching design reference) */}
@@ -829,28 +1467,78 @@ export default function App() {
                 fluidColorHex={activeSaltTube.fluidColorHex}
                 tubeLabel={activeSaltTube.label}
                 fluidVolumeMl={activeSaltTube.fluidVolumeMl}
+                hasEffervescence={activeSaltTube.hasEffervescence}
+                effervescenceGas={activeSaltTube.effervescenceGas}
                 anchor={activeTubeAnchor || undefined}
               />
 
-              {/* Interactive Hint Indicator */}
-              <div className="absolute bottom-3 left-4 text-[10px] font-mono text-neutral-600 bg-[#eae5d8]/85 px-2 py-1 rounded border border-[#cdc7b5] pointer-events-none">
-                3D Salt Viewport: Click test tubes in rack to select · Orbit with mouse drag
-              </div>
             </div>
 
-            {/* Right Sidebar: Salt Analysis Protocol & State Verification Ledger */}
+            {/* Right Sidebar: Salt Analysis Protocol, Analyte Presets & Verification Ledger */}
             <SaltSidebar
-              currentStep={saltState.protocolStep}
-              protocolInstruction="CATION GROUP SEPARATION: ADD NH₄OH DROPWISE THEN IN EXCESS"
-              verificationLedger={saltState.verificationLedger}
+              currentStep={saltProtocol.protocolStep}
+              protocolInstruction={saltProtocol.protocolInstruction}
+              verificationLedger={saltProtocol.ledger}
               activeSaltCode={saltState.activeSaltCode}
               activeTubeIndex={saltState.activeTubeIndex}
               tubes={saltState.tubes}
+              lastReactionNote={saltState.lastReactionNote}
               onSelectSaltPreset={handleSelectSaltPreset}
               onSelectTube={handleSelectSaltTube}
+              onResetTube={handleResetSaltTube}
               isUnknownMode={isUnknownSaltMode}
               activeUnknownSaltCode={UNKNOWN_SALTS[activeUnknownSaltId].code}
               onOpenUnknownModal={() => setIsUnknownSaltModalOpen(true)}
+            />
+          </>
+        ) : activeExperiment === 'distillation' ? (
+          <>
+            {/* Center: 3D Distillation Apparatus Train with Refractometer & VLE Phase Diagram */}
+            <div className="flex-1 h-full relative bg-[#dad5c6] overflow-hidden">
+              <ThreeDistillationCanvas
+                state={distillationState}
+                onSelectReceiver={handleDistillationSelectReceiver}
+                onReceiverAnchorUpdate={setDistillationAnchor}
+              />
+
+              <RefractometerZoomBox
+                mixtureId={distillationState.mixtureId}
+                instantRefractiveIndex={distillationState.instantRefractiveIndex}
+                instantVaporMoleFrac={distillationState.instantVaporMoleFrac}
+                condensateFlowRateMlPerSec={distillationState.condensateFlowRateMlPerSec}
+                headTempC={distillationState.headTempC}
+                isUnknownMode={isUnknownDistillationMode}
+                anchor={distillationAnchor || undefined}
+              />
+
+              <div className="absolute top-4 right-4 sm:top-5 sm:right-6 md:right-8 w-72 sm:w-80 z-20 pointer-events-none">
+                <DistillationCurveChart
+                  mixtureId={distillationState.mixtureId}
+                  apparatusMode={distillationState.apparatusMode}
+                  history={distillationState.history}
+                  currentDistilledMl={distillationState.totalDistilledMl}
+                  currentPotTempC={distillationState.potTempC}
+                  currentHeadTempC={distillationState.headTempC}
+                  potVolatileMoleFrac={distillationState.potVolatileMoleFrac}
+                  instantVaporMoleFrac={distillationState.instantVaporMoleFrac}
+                  isBoiling={distillationState.isBoiling}
+                  isDrySafeStop={distillationState.isDrySafeStop}
+                  isUnknownMode={isUnknownDistillationMode}
+                  unknownCode={UNKNOWN_DISTILLATIONS[activeUnknownDistId].code}
+                />
+              </div>
+
+            </div>
+
+            <DistillationSidebar
+              state={distillationState}
+              isUnknownMode={isUnknownDistillationMode}
+              activeUnknownCode={UNKNOWN_DISTILLATIONS[activeUnknownDistId].code}
+              onSelectMixture={handleDistillationSelectMixture}
+              onSelectApparatusMode={handleDistillationSelectMode}
+              onSelectReceiver={handleDistillationSelectReceiver}
+              onOpenUnknownModal={() => setIsUnknownDistModalOpen(true)}
+              onExportCsv={handleExportDistillationCsv}
             />
           </>
         ) : (
@@ -889,10 +1577,6 @@ export default function App() {
             />
           </div>
 
-          {/* Interactive Hint Indicator */}
-          <div className="absolute bottom-3 left-4 text-[10px] font-mono text-neutral-500 bg-[#eae5d8]/85 px-2 py-1 rounded border border-[#cdc7b5] pointer-events-none">
-            3D Viewport: Orbit with mouse drag · Pinch / Scroll to zoom
-          </div>
         </div>
 
         {/* Right Sidebar: Protocol & State Verification Ledger */}
@@ -1089,7 +1773,19 @@ export default function App() {
       </main>
 
       {/* 4. BOTTOM CONTROL STRIP */}
-      {activeExperiment === 'salt' ? (
+      {activeExperiment === 'crystallization' ? (
+        <CrystallizationControlBar
+          state={crystallizationState}
+          onSetBurner={handleSetCrystallizationBurner}
+          onAddSolvent={handleAddCrystallizationSolvent}
+          onSetCoolingMode={handleSetCrystallizationCooling}
+          onAddSeedCrystal={handleAddSeedCrystal}
+          onStartVacuumFiltration={handleStartVacuumFiltration}
+          onWashCrystals={handleWashCrystals}
+          onWeighOnWatchGlass={handleWeighOnWatchGlass}
+          onReset={handleResetCrystallization}
+        />
+      ) : activeExperiment === 'salt' ? (
         <ReagentCarouselBar
           reagentMode={saltState.reagentMode}
           onToggleReagentMode={handleToggleSaltReagentMode}
@@ -1099,9 +1795,21 @@ export default function App() {
           onRotateAirVane={handleRotateSaltAirVane}
           onTriggerFlameTest={handleTriggerFlameTest}
           isFlameTesting={saltState.isFlameTestRunning}
+          isFlameTested={Boolean(activeSaltTube.hasFlameTested)}
+          isUnknownMode={isMaskedUnknownActive}
           wavelengthNm={saltState.spectroscopyWavelengthNm}
           cation={saltState.activeCation}
           anion={saltState.activeAnion}
+          onResetBench={handleResetSaltBench}
+        />
+      ) : activeExperiment === 'distillation' ? (
+        <DistillationControlBar
+          state={distillationState}
+          onSetHeaterPower={handleDistillationHeaterPower}
+          onToggleCondenserWater={handleDistillationToggleWater}
+          onAddBoilingChips={handleDistillationAddChips}
+          onSelectReceiver={handleDistillationSelectReceiver}
+          onReset={handleDistillationReset}
         />
       ) : (
         <footer className="h-20 border-t border-[#cdc7b5] bg-[#eae5d8] px-4 flex items-center justify-between shrink-0 select-none">
@@ -1272,6 +1980,24 @@ export default function App() {
         onSelectSample={(sampleId) => setActiveUnknownSaltId(sampleId)}
         onApplySampleToLab={handleApplyUnknownSaltToLab}
         onEvaluationComplete={(result) => setUnknownSaltEvaluation(result)}
+      />
+
+      {/* Crystallization & Purity Evaluation Dossier Modal (Module 03) */}
+      <CrystallizationDossierModal
+        isOpen={isCrystallizationDossierOpen}
+        onClose={() => setIsCrystallizationDossierOpen(false)}
+        state={crystallizationState}
+      />
+
+      {/* Unknown Distillation Practical Exam Modal (Module 04) */}
+      <UnknownDistillationModal
+        isOpen={isUnknownDistModalOpen}
+        onClose={() => setIsUnknownDistModalOpen(false)}
+        activeSampleId={activeUnknownDistId}
+        distillationState={distillationState}
+        onSelectSample={(id) => setActiveUnknownDistId(id)}
+        onApplySampleToLab={handleApplyUnknownDistillation}
+        onEvaluationComplete={(res) => setUnknownDistEvaluation(res)}
       />
 
       {/* Laboratory Notebook & Time-Series Data Export Modal */}

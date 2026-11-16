@@ -22,7 +22,13 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
   const colorProfile = getIndicatorColor(currentIndicator, currentPh, false);
   const suitability = activeProfile.suitability[acidType];
 
-  const indicatorList: IndicatorType[] = ['phenolphthalein', 'starch', 'kmno4', 'methyl_orange'];
+  const indicatorList: IndicatorType[] = [
+    'phenolphthalein',
+    'bromothymol_blue',
+    'methyl_orange',
+    'starch',
+    'kmno4',
+  ];
 
   return (
     <div className={`bg-[#f5f2e9] technical-border rounded-md p-3 space-y-2.5 text-xs font-mono ${className}`}>
@@ -32,11 +38,11 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
           <Pipette className="w-3.5 h-3.5 text-orange-600" />
           INDICATOR REAGENT TRAY
         </span>
-        <span className="text-neutral-500">SELECT 1 OF 4</span>
+        <span className="text-neutral-500">SELECT 1 OF 5</span>
       </div>
 
       {/* Indicator Selection Buttons */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
         {indicatorList.map((indKey) => {
           const profile = INDICATOR_PROFILES[indKey];
           const isSelected = currentIndicator === indKey;
@@ -76,6 +82,8 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
                   background:
                     indKey === 'phenolphthalein'
                       ? 'linear-gradient(to right, #DFEFF9 0%, #fbcfe8 50%, #db2777 100%)'
+                      : indKey === 'bromothymol_blue'
+                      ? 'linear-gradient(to right, #fde047 0%, #10b981 50%, #2563eb 100%)'
                       : indKey === 'starch'
                       ? 'linear-gradient(to right, #f5f2e9 0%, #93c5fd 45%, #172554 100%)'
                       : indKey === 'kmno4'
@@ -88,6 +96,8 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
                 <div className="font-bold text-[10.5px] leading-tight text-neutral-900 truncate">
                   {indKey === 'phenolphthalein'
                     ? 'Phenol.'
+                    : indKey === 'bromothymol_blue'
+                    ? 'Bromothymol'
                     : indKey === 'starch'
                     ? 'Starch'
                     : indKey === 'kmno4'

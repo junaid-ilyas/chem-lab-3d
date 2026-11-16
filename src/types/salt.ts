@@ -7,13 +7,15 @@ export type CationType =
   | 'Ba2+'
   | 'Na+'
   | 'K+'
-  | 'NH4+';
+  | 'NH4+'
+  | 'none';
 
 export type AnionType =
   | 'SO4_2-'
   | 'Cl-'
   | 'NO3-'
-  | 'CO3_2-';
+  | 'CO3_2-'
+  | 'none';
 
 export type ReagentType =
   | 'NaOH'
@@ -34,6 +36,7 @@ export interface FlameEmissionProfile {
   flameHex: string;
   flameThreeColor: number;
   coreHex: string;
+  coreThreeColor?: number;
   description: string;
 }
 
@@ -60,8 +63,11 @@ export interface TestTubeState {
   fluidThreeColor: number;
   hasPrecipitate: boolean;
   precipitate: PrecipitateInfo | null;
+  hasEffervescence?: boolean;
+  effervescenceGas?: string;
   addedReagents: Array<{ reagent: ReagentType; mode: ReagentAdditionMode }>;
   isFlameActive: boolean;
+  hasFlameTested?: boolean;
   temperatureC: number;
 }
 
@@ -80,7 +86,6 @@ export interface SaltAnalysisState {
   tubes: TestTubeState[];
   bunsenMode: BunsenAirMode;
   airVaneAngleDeg: number; // 0 = closed (safety yellow), 90 = open (roaring blue)
-  isNichromeInFlame: boolean;
   isFlameTestRunning: boolean;
   isDropperActive: boolean;
   dropperReagent: ReagentType | null;
@@ -90,6 +95,7 @@ export interface SaltAnalysisState {
   integrityScore: number;
   spectroscopyWavelengthNm: number;
   flameLabel: string;
+  lastReactionNote?: string;
   wandCoatedCation?: CationType | null;
   wandCoatedColor?: string | null;
   wandState?: 'resting' | 'dragging' | 'dipped' | 'in_flame';

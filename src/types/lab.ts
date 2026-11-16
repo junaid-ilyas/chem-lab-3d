@@ -17,7 +17,12 @@ export interface AcidProfile {
   description: string;
 }
 
-export type IndicatorType = 'phenolphthalein' | 'starch' | 'kmno4' | 'methyl_orange';
+export type IndicatorType =
+  | 'phenolphthalein'
+  | 'bromothymol_blue'
+  | 'methyl_orange'
+  | 'starch'
+  | 'kmno4';
 
 export interface IndicatorProfile {
   id: IndicatorType;

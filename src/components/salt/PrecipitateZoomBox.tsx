@@ -6,6 +6,8 @@ interface PrecipitateZoomBoxProps {
   fluidColorHex: string;
   tubeLabel: string;
   fluidVolumeMl?: number;
+  hasEffervescence?: boolean;
+  effervescenceGas?: string;
   anchor?: { x: number; y: number; visible: boolean };
 }
 
@@ -14,6 +16,8 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
   fluidColorHex,
   tubeLabel,
   fluidVolumeMl = 4.2,
+  hasEffervescence = false,
+  effervescenceGas,
   anchor,
 }) => {
   const boxWidth = 205;
@@ -32,6 +36,8 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
   // Intermediate dog-leg path for technical laboratory drafting leader line
   const midX = (boxAnchorX + targetX) / 2;
   const pathD = `M ${boxAnchorX} ${boxAnchorY} L ${midX} ${boxAnchorY} L ${targetX} ${targetY}`;
+
+  const meniscusBottomPct = Math.min(95, Math.max(12, (fluidVolumeMl / 10.0) * 100));
 
   return (
     <>
@@ -71,6 +77,51 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
               }}
             />
 
+            {/* Effervescence Rapid Rising Gas Bubbles */}
+            {hasEffervescence && (
+              <div className="absolute inset-0 overflow-hidden pointer-events-none z-10">
+                {[...Array(26)].map((_, i) => {
+                  const size = 3 + (i % 5) * 2;
+                  const left = 8 + (i * 17) % 84;
+                  const duration = 0.7 + (i % 6) * 0.2;
+                  const delay = (i * 0.12) % 1.2;
+
+                  return (
+                    <div
+                      key={`eff-bubble-${i}`}
+                      className="absolute rounded-full border border-white/80 bg-white/40 shadow-sm"
+                      style={{
+                        width: `${size}px`,
+                        height: `${size}px`,
+                        left: `${left}%`,
+                        bottom: '4%',
+                        animation: `effBubbleRise ${duration}s linear ${delay}s infinite`,
+                      }}
+                    />
+                  );
+                })}
+
+                {/* Frothy Gas Head Foam layer sitting right at the meniscus */}
+                <div
+                  className="absolute left-0 right-0 flex items-center justify-around pointer-events-none px-2"
+                  style={{
+                    bottom: `${Math.min(92, meniscusBottomPct - 2)}%`,
+                    height: '14px',
+                  }}
+                >
+                  {[...Array(12)].map((_, fi) => (
+                    <div
+                      key={`foam-${fi}`}
+                      className="w-3 h-2.5 rounded-full bg-white/60 border border-white/80"
+                      style={{
+                        transform: `scale(${0.8 + (fi % 4) * 0.2}) translateY(${(fi % 3) * -1}px)`,
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Suspended Animated Precipitate Flocculation Particles */}
             {precipitate ? (
               <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -100,11 +151,11 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
                   );
                 })}
 
-                {/* Micro-Bubbles rising through suspension */}
-                {[...Array(6)].map((_, bIdx) => (
+                {/* Ambient Micro-Bubbles rising through suspension */}
+                {!hasEffervescence && [...Array(6)].map((_, bIdx) => (
                   <div
                     key={`b-${bIdx}`}
-                    className="absolute w-1.5 h-1.5 rounded-full bg-white/40 border border-white/60 animate-bounce"
+                    className="absolute w-1.5 h-1.5 rounded-full bg-white/40 border border-white/60"
                     style={{
                       left: `${20 + bIdx * 14}%`,
                       bottom: '10%',
@@ -113,13 +164,26 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
                   />
                 ))}
               </div>
-            ) : (
+            ) : !hasEffervescence ? (
               <div className="text-center z-10 p-2">
                 <div className="text-[11px] font-mono text-white/90 font-bold uppercase tracking-wider">
-                  True Solution
+                  {tubeLabel.includes('Blank') || tubeLabel.includes('H₂O')
+                    ? 'Distilled Water Blank'
+                    : 'True Solution'}
                 </div>
-                <div className="text-[9px] font-mono text-white/60 mt-0.5">
-                  Precipitate Dissolved · Complex Ion Formed
+                <div className="text-[9px] font-mono text-white/70 mt-0.5">
+                  {tubeLabel.includes('Blank') || tubeLabel.includes('H₂O')
+                    ? 'Pure Solvent · Negative Control'
+                    : 'Precipitate Dissolved · Complex Ion Formed'}
+                </div>
+              </div>
+            ) : (
+              <div className="text-center z-10 p-2">
+                <div className="text-[11px] font-mono text-amber-300 font-extrabold uppercase tracking-wider">
+                  {effervescenceGas ? effervescenceGas.split(' ')[0] : 'Gas Evolution'}
+                </div>
+                <div className="text-[9px] font-mono text-white/80 mt-0.5">
+                  Brisk Effervescence Observed
                 </div>
               </div>
             )}
@@ -132,7 +196,7 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
             <div
               className="absolute left-0 right-0 h-1 bg-white/40 border-t border-b border-white/60 pointer-events-none transition-all duration-500"
               style={{
-                bottom: `${Math.min(95, Math.max(12, (fluidVolumeMl / 10.0) * 100))}%`,
+                bottom: `${meniscusBottomPct}%`,
               }}
             >
               <div className="absolute right-1 -top-3 text-[8px] font-mono text-white/90 font-bold bg-black/60 px-1 rounded">
@@ -145,9 +209,11 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
           <div className="mt-2 text-left font-mono space-y-0.5">
             <div className="flex items-center justify-between text-xs font-bold text-white tracking-wide">
               <div className="flex items-center gap-1.5">
-                <span>PPT //</span>
-                <span className="text-amber-400 font-extrabold">
-                  {precipitate ? precipitate.formula : 'None'}
+                <span>{hasEffervescence ? 'GAS //' : 'PPT //'}</span>
+                <span className={hasEffervescence ? 'text-amber-400 font-extrabold' : 'text-amber-400 font-extrabold'}>
+                  {hasEffervescence
+                    ? (effervescenceGas?.split(' ')[0] || 'CO₂↑')
+                    : (precipitate ? precipitate.formula : 'None')}
                 </span>
               </div>
               <div className="text-[10px] text-sky-400 font-bold bg-sky-950/60 px-1.5 py-0.2 rounded border border-sky-800/40">
@@ -155,13 +221,17 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
               </div>
             </div>
             <div className="text-[10px] font-mono uppercase tracking-wider text-neutral-400 font-medium truncate">
-              {precipitate ? `${precipitate.texture} ${precipitate.name}` : tubeLabel}
+              {hasEffervescence
+                ? `[BRISK EFFERVESCENCE] ${effervescenceGas || 'Gas Evolution'}`
+                : precipitate
+                ? `${precipitate.texture} ${precipitate.name}`
+                : tubeLabel}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Embedded CSS for Brownian fluid particle oscillation */}
+      {/* Embedded CSS for Brownian fluid particle oscillation & Rapid Bubble Effervescence */}
       <style>{`
         @keyframes flocFloat {
           0% {
@@ -172,6 +242,24 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
           }
           100% {
             transform: translateY(12px) translateX(-2px) rotate(-10deg) scale(0.95);
+          }
+        }
+        @keyframes effBubbleRise {
+          0% {
+            transform: translateY(0px) scale(0.6);
+            opacity: 0.3;
+          }
+          50% {
+            transform: translateY(-50px) scale(1.1);
+            opacity: 0.9;
+          }
+          95% {
+            transform: translateY(-95px) scale(1.3);
+            opacity: 0.9;
+          }
+          100% {
+            transform: translateY(-100px) scale(1.5);
+            opacity: 0;
           }
         }
       `}</style>

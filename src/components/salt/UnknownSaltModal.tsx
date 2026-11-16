@@ -2,17 +2,14 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
-  Award,
-  CheckCircle2,
   AlertTriangle,
   Beaker,
   Flame,
-  HelpCircle,
   RotateCcw,
-  Sparkles,
   ChevronRight,
   ShieldCheck,
   FileCheck2,
+  Download,
 } from 'lucide-react';
 import {
   UNKNOWN_SALTS,
@@ -20,6 +17,7 @@ import {
   SaltEvaluationResult,
   evaluateUnknownSalt,
 } from '../../services/unknownSalts';
+import { generateSaltForensicReportTxt, downloadTextReport } from '../../services/dataExport';
 import { CationType, AnionType } from '../../types/salt';
 import { audioEngine } from '../../services/audioEngine';
 
@@ -117,11 +115,35 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
     setSelectedAnion(null);
   };
 
+  const handleExportReport = () => {
+    if (!evaluation || !selectedCation || !selectedAnion) return;
+    const reportText = generateSaltForensicReportTxt({
+      sampleCode: currentSample.code,
+      sampleTitle: currentSample.displayName,
+      trueSaltName: evaluation.trueSaltName,
+      trueFormula: evaluation.trueFormula,
+      submittedCation: selectedCation,
+      submittedAnion: selectedAnion,
+      submittedFlameColor: selectedFlameColor,
+      cationCorrect: evaluation.cationCorrect,
+      anionCorrect: evaluation.anionCorrect,
+      flameCorrect: evaluation.flameCorrect,
+      score: evaluation.score,
+      grade: evaluation.grade,
+      passed: evaluation.passed,
+      feedback: evaluation.feedback,
+      techniqueAnalysis: evaluation.techniqueAnalysis,
+      chemicalEquations: evaluation.chemicalEquations,
+    });
+    downloadTextReport(`ChemLab_Salt_${currentSample.code}_Forensic_Report.txt`, reportText);
+    audioEngine.playStopcockClick();
+  };
+
   if (!isOpen) return null;
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm select-none">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 select-none">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -242,7 +264,7 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
                   </div>
                 </div>
 
-                {/* Score Breakdown Chips */}
+                {/* Score Breakdown Chips (45 / 45 / 10 Rubric) */}
                 <div className="grid grid-cols-3 gap-2 text-center text-xs font-mono">
                   <div
                     className={`p-2 rounded-lg border ${
@@ -251,7 +273,9 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
                         : 'bg-red-950/70 border-red-500/60 text-red-300'
                     }`}
                   >
-                    <div className="text-[9px] uppercase tracking-wider text-neutral-400">Cation</div>
+                    <div className="text-[9px] uppercase tracking-wider text-neutral-400">
+                      Cation (45 pts)
+                    </div>
                     <div className="font-bold mt-0.5">
                       {evaluation.cationCorrect ? 'VERIFIED ✓' : 'INCORRECT ✗'}
                     </div>
@@ -264,7 +288,9 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
                         : 'bg-red-950/70 border-red-500/60 text-red-300'
                     }`}
                   >
-                    <div className="text-[9px] uppercase tracking-wider text-neutral-400">Anion</div>
+                    <div className="text-[9px] uppercase tracking-wider text-neutral-400">
+                      Anion (45 pts)
+                    </div>
                     <div className="font-bold mt-0.5">
                       {evaluation.anionCorrect ? 'VERIFIED ✓' : 'INCORRECT ✗'}
                     </div>
@@ -277,7 +303,9 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
                         : 'bg-amber-950/70 border-amber-500/60 text-amber-300'
                     }`}
                   >
-                    <div className="text-[9px] uppercase tracking-wider text-neutral-400">Flame Line</div>
+                    <div className="text-[9px] uppercase tracking-wider text-neutral-400">
+                      Flame Line (10 pts)
+                    </div>
                     <div className="font-bold mt-0.5">
                       {evaluation.flameCorrect ? 'ACCURATE ✓' : 'DEVIATION ✗'}
                     </div>
@@ -313,20 +341,29 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
                 </div>
 
                 {/* Action Buttons */}
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-800">
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-neutral-800">
                   <button
-                    onClick={handleResetDiagnosis}
-                    className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    onClick={handleExportReport}
+                    className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-amber-300 border border-amber-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Retest Diagnosis</span>
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export Forensic Report (.TXT)</span>
                   </button>
-                  <button
-                    onClick={onClose}
-                    className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold transition-colors cursor-pointer"
-                  >
-                    Return to Laboratory
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleResetDiagnosis}
+                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Retest Diagnosis</span>
+                    </button>
+                    <button
+                      onClick={onClose}
+                      className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold transition-colors cursor-pointer"
+                    >
+                      Return to Laboratory
+                    </button>
+                  </div>
                 </div>
               </motion.div>
             ) : (
@@ -421,8 +458,8 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
                 <div className="pt-2 flex items-center justify-between border-t border-[#cdc7b5]">
                   <div className="text-[10px] font-mono text-neutral-500">
                     {!selectedCation || !selectedAnion
-                      ? 'Select both Cation and Anion to submit diagnosis'
-                      : 'Ready for forensic verification audit'}
+                      ? 'Select Cation (45%), Anion (45%) & Flame (10%) to submit'
+                      : 'Ready for forensic verification audit (Rubric: 45 / 45 / 10)'}
                   </div>
 
                   <button

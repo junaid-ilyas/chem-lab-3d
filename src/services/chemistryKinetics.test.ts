@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { calculateTitrationPh } from './chemistryKinetics';
+import { calculateTitrationPh, getIndicatorColor, INDICATOR_PROFILES } from './chemistryKinetics';
 
 test('HCl titration pH follows activity-corrected reference points', () => {
   const options = [25, 0.1, 0.1, 'hydrochloric_acid'] as const;
@@ -30,4 +30,18 @@ test('invalid inputs and unsupported ionic strength are rejected', () => {
   assert.throws(() => calculateTitrationPh(-1), RangeError);
   assert.throws(() => calculateTitrationPh(0, 0), RangeError);
   assert.throws(() => calculateTitrationPh(0, 25, 1, 0.1), /ionic strengths up to 0.5 mol\/L/);
+});
+
+test('all 5 titration indicators are registered with expected color transitions', () => {
+  const keys = Object.keys(INDICATOR_PROFILES);
+  assert.deepEqual(keys.sort(), [
+    'bromothymol_blue',
+    'kmno4',
+    'methyl_orange',
+    'phenolphthalein',
+    'starch',
+  ]);
+  assert.equal(getIndicatorColor('bromothymol_blue', 4.0).hex, '#fde047');
+  assert.equal(getIndicatorColor('bromothymol_blue', 7.0).hex, '#10b981');
+  assert.equal(getIndicatorColor('bromothymol_blue', 9.0).hex, '#2563eb');
 });

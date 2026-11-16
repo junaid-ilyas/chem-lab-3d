@@ -1097,6 +1097,7 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       // Check whether solution is prior to the active indicator's complete alkaline/basic transition
       const isPriorToTransition = (
         (state.indicator === 'phenolphthalein' && ph < 8.2) ||
+        (state.indicator === 'bromothymol_blue' && ph < 7.6) ||
         (state.indicator === 'starch' && ph < 7.0) ||
         (state.indicator === 'kmno4' && state.dispensedVolume <= 0) ||
         (state.indicator === 'methyl_orange' && ph < 4.4)

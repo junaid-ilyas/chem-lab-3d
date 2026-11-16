@@ -2,11 +2,12 @@ import React, { useState } from 'react';
 import { StateVerificationItem, TestTubeState } from '../../types/salt';
 import {
   SOLUBILITY_MATRIX_REAGENTS,
+  SOLUBILITY_MATRIX_IONS,
+  MATRIX_CELLS,
   SALT_PRESETS,
   SaltPreset,
-  FLAME_EMISSIONS,
 } from '../../services/saltChemistry';
-import { CheckCircle2, Clock, Flame, ChevronDown, ChevronUp, Beaker } from 'lucide-react';
+import { CheckCircle2, Clock, Flame, ChevronDown, ChevronUp, Beaker, RotateCcw } from 'lucide-react';
 
 interface SaltSidebarProps {
   currentStep: number;
@@ -15,15 +16,14 @@ interface SaltSidebarProps {
   activeSaltCode: string;
   activeTubeIndex: number;
   tubes: TestTubeState[];
+  lastReactionNote?: string;
   onSelectSaltPreset?: (preset: SaltPreset) => void;
   onSelectTube?: (index: number) => void;
-  onAdvanceStep?: () => void;
+  onResetTube?: () => void;
   isUnknownMode?: boolean;
   activeUnknownSaltCode?: string;
   onOpenUnknownModal?: () => void;
 }
-
-const MATRIX_COLUMNS = ['Kt', 'Fe', 'HCl', 'Ag', 'PCl', 'Ag₃', 'SO₄'];
 
 export const SaltSidebar: React.FC<SaltSidebarProps> = ({
   currentStep,
@@ -32,8 +32,10 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
   activeSaltCode,
   activeTubeIndex,
   tubes,
+  lastReactionNote,
   onSelectSaltPreset,
   onSelectTube,
+  onResetTube,
   isUnknownMode = false,
   activeUnknownSaltCode = 'SAMPLE-X01',
   onOpenUnknownModal,
@@ -42,6 +44,7 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
   const [isFlameGuideExpanded, setIsFlameGuideExpanded] = useState(false);
 
   const activeTube = tubes[activeTubeIndex] || tubes[0];
+  const isActiveTubeMaskedUnknown = isUnknownMode && activeTubeIndex === 0;
 
   return (
     <aside className="w-84 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-3.5 shrink-0 overflow-y-auto select-none space-y-3.5 text-neutral-900">
@@ -81,7 +84,7 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
           </span>
           <span className={`text-[8.5px] px-1.5 py-0.2 rounded font-extrabold ${
             isUnknownMode
-              ? 'bg-amber-500 text-neutral-950 animate-pulse'
+              ? 'bg-amber-500 text-neutral-950'
               : 'bg-[#ded8c7] text-neutral-700'
           }`}>
             {isUnknownMode ? activeUnknownSaltCode : 'EXAM MODE'}
@@ -111,43 +114,74 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
             <span>TUBE {activeTubeIndex + 1} ANALYTE LOADOUT</span>
           </span>
           <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#ded8c7] text-neutral-700 font-bold">
-            {activeTube.cation}
+            {isActiveTubeMaskedUnknown
+              ? 'MYSTERY'
+              : activeTube.cation === 'none'
+              ? 'BLANK CONTROL'
+              : activeTube.cation}
           </span>
         </div>
 
         {/* Active tube switcher buttons */}
         <div className="grid grid-cols-4 gap-1">
-          {tubes.map((tube, tIdx) => (
-            <button
-              key={tube.id}
-              onClick={() => onSelectTube && onSelectTube(tIdx)}
-              className={`py-1 px-1 rounded text-[10px] font-mono font-bold transition-all border ${
-                activeTubeIndex === tIdx
-                  ? 'bg-[#141416] text-white border-neutral-900 shadow-sm'
-                  : 'bg-[#ede7d8] hover:bg-[#e2dccb] text-neutral-800 border-[#cdc7b5]'
-              }`}
-            >
-              T{tIdx + 1} ({tube.cation})
-            </button>
-          ))}
+          {tubes.map((tube, tIdx) => {
+            const isMaskedUnknown = isUnknownMode && tIdx === 0;
+            return (
+              <button
+                key={tube.id}
+                onClick={() => onSelectTube && onSelectTube(tIdx)}
+                className={`py-1 px-1 rounded text-[10px] font-mono font-bold transition-all border cursor-pointer ${
+                  activeTubeIndex === tIdx
+                    ? 'bg-[#141416] text-white border-neutral-900 shadow-sm'
+                    : 'bg-[#ede7d8] hover:bg-[#e2dccb] text-neutral-800 border-[#cdc7b5]'
+                }`}
+              >
+                T{tIdx + 1}{' '}
+                {isMaskedUnknown
+                  ? '(X-??)'
+                  : tube.cation === 'none'
+                  ? '(H₂O)'
+                  : `(${tube.cation})`}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex items-center justify-between pt-1">
+        <div className="flex items-center justify-between pt-1 gap-1.5">
           <div className="text-[11px] font-mono font-bold text-neutral-900 truncate">
-            {activeTube.saltName}
+            {isActiveTubeMaskedUnknown ? `${activeUnknownSaltCode} (Unidentified)` : activeTube.saltName}
           </div>
-          <button
-            onClick={() => setIsPresetsExpanded(!isPresetsExpanded)}
-            className="flex items-center gap-1 text-[10px] font-mono text-amber-800 font-bold hover:underline shrink-0 ml-1 cursor-pointer"
-          >
-            <span>{isPresetsExpanded ? 'Close' : 'Change Salt'}</span>
-            {isPresetsExpanded ? (
-              <ChevronUp className="w-3 h-3" />
-            ) : (
-              <ChevronDown className="w-3 h-3" />
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onResetTube && (
+              <button
+                onClick={onResetTube}
+                className="flex items-center gap-0.5 text-[9.5px] font-mono text-neutral-700 hover:text-neutral-950 font-bold px-1.5 py-0.5 rounded bg-[#ded8c7] hover:bg-[#d3ccba] border border-[#cdc7b5] cursor-pointer"
+                title="Wash & reset active test tube to fresh solution"
+              >
+                <RotateCcw className="w-2.5 h-2.5" />
+                <span>Reset</span>
+              </button>
             )}
-          </button>
+            <button
+              onClick={() => setIsPresetsExpanded(!isPresetsExpanded)}
+              className="flex items-center gap-1 text-[10px] font-mono text-amber-800 font-bold hover:underline cursor-pointer"
+            >
+              <span>{isPresetsExpanded ? 'Close' : 'Change Salt'}</span>
+              {isPresetsExpanded ? (
+                <ChevronUp className="w-3 h-3" />
+              ) : (
+                <ChevronDown className="w-3 h-3" />
+              )}
+            </button>
+          </div>
         </div>
+
+        {lastReactionNote && (
+          <div className="text-[10px] font-mono text-neutral-700 bg-[#eae5d8] border border-[#cdc7b5] rounded p-1.5 leading-snug">
+            <span className="font-bold text-neutral-900">OBS: </span>
+            {lastReactionNote}
+          </div>
+        )}
 
         {/* Expandable Salt Presets Dropdown */}
         {isPresetsExpanded && (
@@ -305,7 +339,7 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
                 ) : (
                   <>
                     <span>[PND]</span>
-                    <Clock className="w-3 h-3 text-amber-700 animate-spin" />
+                    <Clock className="w-3 h-3 text-amber-700" />
                   </>
                 )}
               </span>
@@ -321,13 +355,13 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
         </div>
 
         <div className="overflow-x-auto rounded border border-[#cdc7b5] bg-[#f5f2e9]">
-          <table className="w-full text-center text-[10px] font-mono border-collapse">
+          <table className="w-full text-center text-[9.5px] font-mono border-collapse">
             <thead>
               <tr className="bg-[#ded8c7] border-b border-[#cdc7b5] text-neutral-700 font-bold">
-                <th className="py-1 px-1.5 text-left border-r border-[#cdc7b5]">Reagent</th>
-                {MATRIX_COLUMNS.map((col) => (
-                  <th key={col} className="py-1 px-1 border-r last:border-r-0 border-[#cdc7b5]">
-                    {col}
+                <th className="py-1 px-1 text-left border-r border-[#cdc7b5]">Reagent</th>
+                {SOLUBILITY_MATRIX_IONS.map((ion) => (
+                  <th key={ion} className="py-1 px-1 border-r last:border-r-0 border-[#cdc7b5]">
+                    {ion}
                   </th>
                 ))}
               </tr>
@@ -340,22 +374,22 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
                     idx % 2 === 0 ? 'bg-[#f5f2e9]' : 'bg-[#eae5d8]'
                   }`}
                 >
-                  <td className="py-1 px-1.5 text-left font-bold text-neutral-800 border-r border-[#cdc7b5] whitespace-nowrap">
+                  <td className="py-1 px-1 text-left font-bold text-neutral-800 border-r border-[#cdc7b5] whitespace-nowrap">
                     {reagent}
                   </td>
-                  <td className="py-1 px-1 border-r border-[#cdc7b5] font-bold text-emerald-700">✓</td>
-                  <td className="py-1 px-1 border-r border-[#cdc7b5] font-bold text-emerald-700">
-                    {idx === 0 || idx === 1 ? '✓' : '-'}
-                  </td>
-                  <td className="py-1 px-1 border-r border-[#cdc7b5] font-bold text-neutral-500">
-                    {idx === 2 ? '✓' : '-'}
-                  </td>
-                  <td className="py-1 px-1 border-r border-[#cdc7b5] font-bold text-emerald-700">
-                    {idx === 4 ? '✓' : '-'}
-                  </td>
-                  <td className="py-1 px-1 border-r border-[#cdc7b5] font-bold text-neutral-500">-</td>
-                  <td className="py-1 px-1 border-r border-[#cdc7b5] font-bold text-neutral-500">-</td>
-                  <td className="py-1 px-1 font-bold text-emerald-700">{idx === 3 ? '✓' : '-'}</td>
+                  {SOLUBILITY_MATRIX_IONS.map((ion) => {
+                    const cell = MATRIX_CELLS[reagent]?.[ion] ?? '-';
+                    return (
+                      <td
+                        key={`${reagent}-${ion}`}
+                        className={`py-1 px-1 border-r last:border-r-0 border-[#cdc7b5] font-bold ${
+                          cell === '✓' ? 'text-emerald-700' : 'text-neutral-400'
+                        }`}
+                      >
+                        {cell}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>

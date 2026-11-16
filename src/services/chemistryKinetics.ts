@@ -34,6 +34,31 @@ export const INDICATOR_PROFILES: Record<IndicatorType, IndicatorProfile> = {
       },
     },
   },
+  bromothymol_blue: {
+    id: 'bromothymol_blue',
+    name: 'Bromothymol Blue',
+    pKa: 7.00,
+    phRange: [6.0, 7.6],
+    acidColorHex: '#fde047',
+    baseColorHex: '#2563eb',
+    endpointColorHex: '#10b981',
+    acidLabel: 'Yellow (< 6.0)',
+    baseLabel: 'Royal Blue (> 7.6)',
+    endpointLabel: 'Emerald Green (6.8 - 7.2)',
+    description: 'Sultone-type indicator. Ionizes at neutral pH: yellow in acidic form (H₂In), vibrant green at neutral equivalence (pH 7.0), and blue in basic form (In²⁻).',
+    suitability: {
+      hydrochloric_acid: {
+        status: 'optimal',
+        note: 'Perfect match. Neutral equivalence at pH 7.00 precisely coincides with the green transition midpoint at 25.00 mL.',
+        expectedEndpointVolume: 25.00,
+      },
+      acetic_acid: {
+        status: 'acceptable',
+        note: 'Transitions slightly early (~24.6 mL, ~1.6% premature error) before true basic equivalence (~pH 8.64 at 25.00 mL).',
+        expectedEndpointVolume: 24.60,
+      },
+    },
+  },
   starch: {
     id: 'starch',
     name: 'Starch (redox-only)',
@@ -260,6 +285,59 @@ export function getIndicatorColor(
   ph: number,
   isLocalBurst: boolean = false
 ): PhColorProfile {
+  if (indicatorType === 'bromothymol_blue') {
+    if (isLocalBurst) {
+      return {
+        hex: '#1d4ed8',
+        cssRgba: 'rgba(29, 78, 216, 0.85)',
+        threeColor: 0x1d4ed8,
+        opacity: 0.88,
+        description: 'Localized cobalt blue plume at drop impact',
+      };
+    }
+    if (ph < 6.0) {
+      return {
+        hex: '#fde047',
+        cssRgba: 'rgba(253, 224, 71, 0.84)',
+        threeColor: 0xfde047,
+        opacity: 0.82,
+        description: 'Translucent yellow (Acidic form)',
+      };
+    } else if (ph < 6.8) {
+      return {
+        hex: '#a3e635',
+        cssRgba: 'rgba(163, 230, 53, 0.85)',
+        threeColor: 0xa3e635,
+        opacity: 0.84,
+        description: 'Yellow-Green transition',
+      };
+    } else if (ph <= 7.2) {
+      return {
+        hex: '#10b981',
+        cssRgba: 'rgba(16, 185, 129, 0.88)',
+        threeColor: 0x10b981,
+        opacity: 0.86,
+        description: 'Emerald green (Neutral Equivalence Endpoint)',
+      };
+    } else if (ph <= 7.8) {
+      return {
+        hex: '#0284c7',
+        cssRgba: 'rgba(2, 132, 199, 0.88)',
+        threeColor: 0x0284c7,
+        opacity: 0.88,
+        description: 'Green-Blue transition',
+      };
+    } else {
+      return {
+        hex: '#2563eb',
+        cssRgba: 'rgba(37, 99, 235, 0.90)',
+        threeColor: 0x2563eb,
+        opacity: 0.90,
+        description: 'Royal cobalt blue (Alkaline excess)',
+      };
+    }
+  }
+
   if (indicatorType === 'starch') {
     if (isLocalBurst) {
       return {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { ReagentType, ReagentAdditionMode, BunsenAirMode, CationType, AnionType } from '../../types/salt';
-import { Flame, Sparkles } from 'lucide-react';
+import { Flame, RotateCcw } from 'lucide-react';
 
 interface ReagentCarouselBarProps {
   reagentMode: ReagentAdditionMode;
@@ -11,9 +11,12 @@ interface ReagentCarouselBarProps {
   onRotateAirVane: () => void;
   onTriggerFlameTest: () => void;
   isFlameTesting?: boolean;
+  isFlameTested?: boolean;
+  isUnknownMode?: boolean;
   wavelengthNm: number;
   cation: CationType;
   anion: AnionType;
+  onResetBench?: () => void;
 }
 
 const REAGENTS: Array<{ id: ReagentType; label: string }> = [
@@ -33,9 +36,12 @@ export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
   onRotateAirVane,
   onTriggerFlameTest,
   isFlameTesting = false,
+  isFlameTested = true,
+  isUnknownMode = false,
   wavelengthNm,
   cation,
   anion,
+  onResetBench,
 }) => {
   return (
     <footer className="h-24 bg-[#ede8dc] border-t-2 border-[#cdc7b5] flex items-stretch px-4 py-2 select-none z-30 shrink-0">
@@ -95,7 +101,7 @@ export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
             disabled={isFlameTesting}
             className={`ml-2 px-3.5 py-2 rounded-lg border-2 font-mono text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer ${
               isFlameTesting
-                ? 'bg-amber-600 text-white border-amber-700 animate-pulse'
+                ? 'bg-amber-600 text-white border-amber-700'
                 : 'bg-[#141416] hover:bg-neutral-800 text-amber-300 border-neutral-900 active:scale-95'
             }`}
             title="Auto-run full flame test sequence (dip deep into tube & hold in flame)"
@@ -106,7 +112,7 @@ export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
 
           {/* Quick Guidance Pill */}
           <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#ded8c7] border border-[#cdc7b5] text-[10px] font-mono text-neutral-700 font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-ping" />
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
             <span>Or drag wand freely into any tube</span>
           </div>
         </div>
@@ -144,27 +150,64 @@ export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
         </button>
       </div>
 
-      {/* Right: High-Contrast Spectroscopic Wavelength & Ion Readout Box */}
-      <div className="w-64 bg-[#141416] text-white flex flex-col justify-center px-4 py-1.5 rounded-lg shadow-inner ml-3">
-        <div className="text-right">
-          <div className="text-2xl font-mono font-black tracking-tight text-white flex items-baseline justify-end gap-1">
-            <span>{wavelengthNm > 0 ? wavelengthNm.toFixed(1) : '---.-'}</span>
-            <span className="text-sm font-normal text-neutral-400">nm</span>
-          </div>
-          <div className="text-base font-mono font-black tracking-wider text-[#ea580c] flex items-center justify-end gap-1.5 mt-0.5">
-            <span>{cation}</span>
-            <span className="text-neutral-500">/</span>
-            <span>
-              {anion === 'SO4_2-'
-                ? 'SO₄²⁻'
-                : anion === 'Cl-'
-                ? 'Cl⁻'
-                : anion === 'NO3-'
-                ? 'NO₃⁻'
-                : 'CO₃²⁻'}
-            </span>
+      {/* Right: High-Contrast Spectroscopic Wavelength & Ion Readout Box + Reset */}
+      <div className="flex items-center gap-2 ml-3">
+        <div className="w-60 bg-[#141416] text-white flex flex-col justify-center px-4 py-1.5 rounded-lg shadow-inner h-full">
+          <div className="text-right">
+            <div className="text-2xl font-mono font-black tracking-tight text-white flex items-baseline justify-end gap-1 tabular-nums">
+              {isFlameTested ? (
+                wavelengthNm > 0 ? (
+                  <>
+                    <span>{wavelengthNm.toFixed(1)}</span>
+                    <span className="text-sm font-normal text-neutral-400">nm</span>
+                  </>
+                ) : (
+                  <span className="text-base font-bold text-sky-300">NO FLARE</span>
+                )
+              ) : (
+                <>
+                  <span>---.-</span>
+                  <span className="text-sm font-normal text-neutral-400">nm</span>
+                </>
+              )}
+            </div>
+            <div className="text-base font-mono font-black tracking-wider text-[#ea580c] flex items-center justify-end gap-1.5 mt-0.5">
+              {isUnknownMode ? (
+                <span className="text-amber-400 text-xs font-bold uppercase tracking-wider">
+                  UNKNOWN · TEST IN PROGRESS
+                </span>
+              ) : cation === 'none' ? (
+                <span className="text-sky-300 text-sm font-bold">BLANK (DISTILLED H₂O)</span>
+              ) : (
+                <>
+                  <span>{cation}</span>
+                  <span className="text-neutral-500">/</span>
+                  <span>
+                    {anion === 'SO4_2-'
+                      ? 'SO₄²⁻'
+                      : anion === 'Cl-'
+                      ? 'Cl⁻'
+                      : anion === 'NO3-'
+                      ? 'NO₃⁻'
+                      : anion === 'none'
+                      ? 'SOLVENT'
+                      : 'CO₃²⁻'}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
         </div>
+
+        {onResetBench && (
+          <button
+            onClick={onResetBench}
+            className="p-2.5 text-neutral-700 hover:text-neutral-900 bg-[#ded8c7] hover:bg-[#d3ccba] border border-[#cdc7b5] rounded-lg transition-colors cursor-pointer"
+            title="Reset all 4 test tubes & Salt Analysis bench"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+        )}
       </div>
     </footer>
   );

@@ -1,31 +1,57 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { SaltAnalysisState, CationType } from '../../types/salt';
 import { FLAME_EMISSIONS } from '../../services/saltChemistry';
 import { audioEngine } from '../../services/audioEngine';
-import { Flame, Hand, RotateCcw, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Hand, RotateCcw, CheckCircle2, AlertTriangle } from 'lucide-react';
+
+export type SaltCameraPreset = 'overview' | 'rack' | 'burner';
 
 interface ThreeSaltCanvasProps {
   saltState: SaltAnalysisState;
   onSelectTube: (index: number) => void;
-  onTriggerFlameTest?: () => void;
   onActiveTubeAnchorUpdate?: (anchor: { x: number; y: number; visible: boolean }) => void;
   onWandCoated?: (cation: CationType, fluidColorHex: string) => void;
   onWandFlameIgnited?: (cation: CationType) => void;
+  onFlameTestComplete?: () => void;
 }
+
+// Reusable scratch math objects (zero GC allocations inside animate loop)
+const _flamePos = new THREE.Vector3(1.50, 0.16 + 1.35 + 0.55, 0.0);
+const _loopWorldPos = new THREE.Vector3();
+const _tubeWorldPos = new THREE.Vector3();
+const _screenPos = new THREE.Vector3();
+const _lerpA = new THREE.Vector3();
+const _lerpB = new THREE.Vector3();
+const _dummy = new THREE.Object3D();
+
+const PRECIPITATE_PARTICLES_PER_TUBE = 32;
+const BUBBLES_PER_TUBE = 24;
 
 export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
   saltState,
   onSelectTube,
-  onTriggerFlameTest,
   onActiveTubeAnchorUpdate,
   onWandCoated,
   onWandFlameIgnited,
+  onFlameTestComplete,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<SaltAnalysisState>(saltState);
   stateRef.current = saltState;
+
+  // Always-fresh callback refs so WebGL effect never sees stale closures
+  const onSelectTubeRef = useRef(onSelectTube);
+  onSelectTubeRef.current = onSelectTube;
+  const onAnchorUpdateRef = useRef(onActiveTubeAnchorUpdate);
+  onAnchorUpdateRef.current = onActiveTubeAnchorUpdate;
+  const onWandCoatedRef = useRef(onWandCoated);
+  onWandCoatedRef.current = onWandCoated;
+  const onWandFlameIgnitedRef = useRef(onWandFlameIgnited);
+  onWandFlameIgnitedRef.current = onWandFlameIgnited;
+  const onFlameTestCompleteRef = useRef(onFlameTestComplete);
+  onFlameTestCompleteRef.current = onFlameTestComplete;
 
   // Local interactive wand guidance status
   const [wandModeNotice, setWandModeNotice] = useState<string>(
@@ -34,6 +60,33 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
   const [isWandDipped, setIsWandDipped] = useState<boolean>(false);
   const [coatedCationLabel, setCoatedCationLabel] = useState<string | null>(null);
   const [isSolidWallCollision, setIsSolidWallCollision] = useState<boolean>(false);
+
+  const [activePreset, setActivePreset] = useState<SaltCameraPreset | null>('overview');
+  const cameraGoalRef = useRef<{
+    pos: THREE.Vector3;
+    target: THREE.Vector3;
+    active: boolean;
+  }>({
+    pos: new THREE.Vector3(0.15, 2.45, 7.10),
+    target: new THREE.Vector3(0.0, 1.40, 0.0),
+    active: false,
+  });
+
+  const handleSelectCameraPreset = useCallback((preset: SaltCameraPreset) => {
+    const goal = cameraGoalRef.current;
+    if (preset === 'overview') {
+      goal.pos.set(0.15, 2.45, 7.10);
+      goal.target.set(0.0, 1.40, 0.0);
+    } else if (preset === 'rack') {
+      goal.pos.set(-1.15, 2.05, 3.15);
+      goal.target.set(-1.30, 1.05, 0.0);
+    } else if (preset === 'burner') {
+      goal.pos.set(1.40, 2.15, 2.95);
+      goal.target.set(1.50, 1.65, 0.0);
+    }
+    goal.active = true;
+    setActivePreset(preset);
+  }, []);
 
   const resetWandTriggerRef = useRef<(() => void) | null>(null);
 
@@ -44,6 +97,9 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     isManualDragging: boolean;
     coatedCation: CationType | null;
     coatedColor: number;
+    hasTriggeredDipThisRun: boolean;
+    hasTriggeredFlameThisRun: boolean;
+    hasTriggeredManualFlameForDip: boolean;
     dropperProgress: number;
     isDropping: boolean;
     dropperTargetTube: number;
@@ -53,6 +109,9 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     isManualDragging: false,
     coatedCation: null,
     coatedColor: 0x1d4ed8,
+    hasTriggeredDipThisRun: false,
+    hasTriggeredFlameThisRun: false,
+    hasTriggeredManualFlameForDip: false,
     dropperProgress: -1,
     isDropping: false,
     dropperTargetTube: 0,
@@ -63,15 +122,21 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
 
   // Expose triggering flame test from parent button
   useEffect(() => {
-    if (saltState.isFlameTestRunning && !animStateRef.current.isFlameTesting) {
-      // Each automatic run must start with a clean wand so a previous tube
-      // cannot determine the flame color for the newly selected tube.
+    if (saltState.isFlameTestRunning) {
+      const activeTube =
+        stateRef.current.tubes[stateRef.current.activeTubeIndex] || stateRef.current.tubes[0];
+      // Each automatic run starts with a clean wand before dipping into the active tube
       animStateRef.current.coatedCation = null;
       animStateRef.current.coatedColor = 0x1d4ed8;
       animStateRef.current.isFlameTesting = true;
       animStateRef.current.flameTestProgress = 0;
+      animStateRef.current.isManualDragging = false;
+      animStateRef.current.hasTriggeredDipThisRun = false;
+      animStateRef.current.hasTriggeredFlameThisRun = false;
       wandInsideTubeRef.current = null;
-      setWandModeNotice('Auto-Run: Dipping loop through top mouth and introducing into flame...');
+      setWandModeNotice(
+        `Auto-Run: Dipping loop into ${activeTube.label} and introducing into flame...`
+      );
     }
   }, [saltState.isFlameTestRunning]);
 
@@ -82,44 +147,63 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       animStateRef.current.dropperProgress = 0;
       animStateRef.current.dropperTargetTube = saltState.activeTubeIndex;
     }
-  }, [saltState.isDropperActive]);
+  }, [saltState.isDropperActive, saltState.activeTubeIndex]);
 
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
+    // Detect software WebGL (SwiftShader / llvmpipe / WARP) for adaptive render pacing
+    const isSoftwareGl = (() => {
+      const probe = document.createElement('canvas').getContext('webgl2');
+      if (!probe) return true;
+      const ext = probe.getExtension('WEBGL_debug_renderer_info');
+      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : probe.RENDERER;
+      const gpu = String(probe.getParameter(param));
+      probe.getExtension('WEBGL_lose_context')?.loseContext();
+      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    })();
+
     // 1. Scene setup
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xd7d2c3); // Warm neutral laboratory wall
 
+    const initWidth = Math.max(1, container.clientWidth);
+    const initHeight = Math.max(1, container.clientHeight);
+
     const camera = new THREE.PerspectiveCamera(
       38,
-      container.clientWidth / container.clientHeight,
+      initWidth / initHeight,
       0.1,
       100
     );
     camera.position.set(0.15, 2.45, 7.10);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isSoftwareGl,
       alpha: false,
       powerPreference: 'high-performance',
     });
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
+    renderer.setSize(initWidth, initHeight);
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
+    controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.05;
     controls.target.set(0.0, 1.40, 0.0);
     controls.maxPolarAngle = Math.PI / 2 - 0.02;
-    controls.minDistance = 3.2;
+    controls.minDistance = 2.2;
     controls.maxDistance = 11.0;
+    const handleControlsStart = () => {
+      cameraGoalRef.current.active = false;
+      setActivePreset(null);
+    };
+    controls.addEventListener('start', handleControlsStart);
 
     // 2. High-Legibility Balanced Lighting Setup
     const ambientLight = new THREE.AmbientLight(0xfffbf2, 0.88);
@@ -127,7 +211,7 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
 
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.2);
     keyLight.position.set(3.5, 7.5, 4.5);
-    keyLight.castShadow = true;
+    keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 1024;
     keyLight.shadow.mapSize.height = 1024;
     keyLight.shadow.bias = -0.0005;
@@ -176,9 +260,33 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       roughness: 0.28,
     });
 
-    const rackTopGeo = new THREE.BoxGeometry(2.5, 0.06, 0.72);
+    const rackShape = new THREE.Shape();
+    const rw = 2.5 / 2;
+    const rd = 0.72 / 2;
+    rackShape.moveTo(-rw, -rd);
+    rackShape.lineTo(rw, -rd);
+    rackShape.lineTo(rw, rd);
+    rackShape.lineTo(-rw, rd);
+    rackShape.closePath();
+
+    const tubeSpacing = 0.54;
+    const startX = -((4 - 1) * tubeSpacing) / 2;
+    const tubeRadius = 0.16;
+
+    for (let i = 0; i < 4; i++) {
+      const hole = new THREE.Path();
+      hole.absarc(startX + i * tubeSpacing, 0, tubeRadius + 0.016, 0, Math.PI * 2, true);
+      rackShape.holes.push(hole);
+    }
+
+    const rackTopGeo = new THREE.ExtrudeGeometry(rackShape, {
+      depth: 0.06,
+      bevelEnabled: false,
+      curveSegments: 28,
+    });
+    rackTopGeo.rotateX(-Math.PI / 2);
     const rackTop = new THREE.Mesh(rackTopGeo, rackMat);
-    rackTop.position.set(0, 1.15, 0);
+    rackTop.position.set(0, 1.12, 0);
     rackTop.castShadow = true;
     rackTop.receiveShadow = true;
     rackGroup.add(rackTop);
@@ -189,6 +297,16 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     rackBottom.castShadow = true;
     rackBottom.receiveShadow = true;
     rackGroup.add(rackBottom);
+
+    // Cushioned dark rubber tube-seating wells on rack base
+    const wellMat = new THREE.MeshStandardMaterial({ color: 0x1e2026, roughness: 0.9 });
+    const wellGeo = new THREE.RingGeometry(0.08, tubeRadius + 0.01, 24);
+    for (let i = 0; i < 4; i++) {
+      const well = new THREE.Mesh(wellGeo, wellMat);
+      well.rotation.x = -Math.PI / 2;
+      well.position.set(startX + i * tubeSpacing, 0.081, 0);
+      rackGroup.add(well);
+    }
 
     const sideGeo = new THREE.BoxGeometry(0.08, 1.15, 0.70);
     const leftSide = new THREE.Mesh(sideGeo, rackMat);
@@ -202,27 +320,44 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     rackGroup.add(rightSide);
 
     // 5. Borosilicate Test Tubes & Dynamic Fluid Meshes
-    const tubeSpacing = 0.54;
-    const startX = -((4 - 1) * tubeSpacing) / 2;
+    interface ParticleSpec {
+      x: number;
+      y: number;
+      z: number;
+      rx: number;
+      ry: number;
+      rz: number;
+      scale: number;
+    }
+    interface BubbleSpec {
+      x: number;
+      y: number;
+      z: number;
+      scale: number;
+      speed: number;
+      phase: number;
+    }
+
     const tubeGroups: THREE.Group[] = [];
     const fluidMeshes: THREE.Mesh[] = [];
     const meniscusMeshes: THREE.Mesh[] = [];
-    const precipitateParticlesGroups: THREE.Group[] = [];
+    const precipitateInstancedMeshes: THREE.InstancedMesh[] = [];
+    const precipitateParticleSpecs: ParticleSpec[][] = [];
+    const effervescenceInstancedMeshes: THREE.InstancedMesh[] = [];
+    const effervescenceBubbleSpecs: BubbleSpec[][] = [];
 
     const glassOuterMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      transmission: 0.92,
-      opacity: 0.26,
+      color: 0xf8fafc,
+      opacity: 0.22,
       transparent: true,
-      roughness: 0.02,
-      ior: 1.48,
-      thickness: 0.06,
-      clearcoat: 0.8,
-      clearcoatRoughness: 0.02,
+      roughness: 0.04,
+      metalness: 0.05,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.03,
+      depthWrite: false,
       side: THREE.DoubleSide,
     });
 
-    const tubeRadius = 0.16;
     const tubeHeight = 1.90;
     const tubeMouthRimY = 1.98;
     const baseFluidHeight = 1.0;
@@ -234,18 +369,18 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       rackGroup.add(tubeGroup);
       tubeGroups.push(tubeGroup);
 
-      // Glass Tube Cylinder
+      // Open-top hollow Glass Tube Cylinder
       const cylGeo = new THREE.CylinderGeometry(
         tubeRadius,
         tubeRadius,
         tubeHeight - tubeRadius,
-        24,
+        28,
         1,
         true
       );
       const glassCyl = new THREE.Mesh(cylGeo, glassOuterMat);
       glassCyl.position.set(0, (tubeHeight + tubeRadius) / 2, 0);
-      glassCyl.castShadow = true;
+      glassCyl.renderOrder = 3;
       tubeGroup.add(glassCyl);
 
       // Hemispherical bottom
@@ -260,19 +395,21 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       );
       const glassBottom = new THREE.Mesh(sphereGeo, glassOuterMat);
       glassBottom.position.set(0, tubeRadius, 0);
+      glassBottom.renderOrder = 3;
       tubeGroup.add(glassBottom);
 
-      // Flared rim at top mouth
-      const rimGeo = new THREE.TorusGeometry(tubeRadius + 0.012, 0.016, 12, 24);
+      // Flared open lip rim at top mouth
+      const rimGeo = new THREE.TorusGeometry(tubeRadius + 0.008, 0.013, 12, 28);
       const glassRim = new THREE.Mesh(rimGeo, glassOuterMat);
       glassRim.rotation.x = Math.PI / 2;
       glassRim.position.set(0, tubeHeight, 0);
+      glassRim.renderOrder = 3;
       tubeGroup.add(glassRim);
 
       // Dynamic Fluid Column
       const fluidGeo = new THREE.CylinderGeometry(
-        tubeRadius - 0.012,
-        tubeRadius - 0.012,
+        tubeRadius - 0.014,
+        tubeRadius - 0.014,
         baseFluidHeight,
         24
       );
@@ -281,45 +418,103 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         roughness: 0.18,
         metalness: 0.08,
         transparent: true,
-        opacity: 0.94,
+        opacity: 0.78,
+        depthWrite: false,
       });
       const fluidMesh = new THREE.Mesh(fluidGeo, fluidMat);
       fluidMesh.position.set(0, tubeRadius + baseFluidHeight / 2, 0);
+      fluidMesh.renderOrder = 1;
       tubeGroup.add(fluidMesh);
       fluidMeshes.push(fluidMesh);
 
-      // Fluid Meniscus Rim Disc
-      const meniscusGeo = new THREE.CircleGeometry(tubeRadius - 0.014, 24);
-      const meniscusMat = new THREE.MeshBasicMaterial({ color: 0x1d4ed8 });
+      // Translucent Fluid Meniscus Surface
+      const meniscusGeo = new THREE.CircleGeometry(tubeRadius - 0.015, 24);
+      const meniscusMat = new THREE.MeshBasicMaterial({
+        color: 0x1d4ed8,
+        transparent: true,
+        opacity: 0.58,
+        depthWrite: false,
+      });
       const meniscus = new THREE.Mesh(meniscusGeo, meniscusMat);
       meniscus.rotation.x = -Math.PI / 2;
       meniscus.position.set(0, tubeRadius + baseFluidHeight, 0);
+      meniscus.renderOrder = 2;
       tubeGroup.add(meniscus);
       meniscusMeshes.push(meniscus);
 
-      // Suspended Precipitate Particles Group
-      const particlesGroup = new THREE.Group();
+      // Batched Instanced Precipitate Particles (1 draw call per tube)
       const pGeo = new THREE.DodecahedronGeometry(0.018, 0);
       const pMat = new THREE.MeshStandardMaterial({
         color: 0x1e3a8a,
         roughness: 0.85,
       });
+      const pInstanced = new THREE.InstancedMesh(pGeo, pMat, PRECIPITATE_PARTICLES_PER_TUBE);
+      pInstanced.frustumCulled = false;
+      const pSpecs: ParticleSpec[] = [];
 
-      for (let p = 0; p < 32; p++) {
-        const pMesh = new THREE.Mesh(pGeo, pMat);
+      for (let p = 0; p < PRECIPITATE_PARTICLES_PER_TUBE; p++) {
         const r = Math.random() * 0.75 * (tubeRadius - 0.035);
         const theta = Math.random() * Math.PI * 2;
-        pMesh.position.set(
-          Math.cos(theta) * r,
-          tubeRadius + 0.08 + Math.random() * 0.8,
-          Math.sin(theta) * r
-        );
-        pMesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-        pMesh.scale.setScalar(0.6 + Math.random() * 0.8);
-        particlesGroup.add(pMesh);
+        const spec: ParticleSpec = {
+          x: Math.cos(theta) * r,
+          y: tubeRadius + 0.08 + Math.random() * 0.8,
+          z: Math.sin(theta) * r,
+          rx: Math.random() * 3,
+          ry: Math.random() * 3,
+          rz: Math.random() * 3,
+          scale: 0.6 + Math.random() * 0.8,
+        };
+        pSpecs.push(spec);
+        _dummy.position.set(spec.x, spec.y, spec.z);
+        _dummy.rotation.set(spec.rx, spec.ry, spec.rz);
+        _dummy.scale.setScalar(spec.scale);
+        _dummy.updateMatrix();
+        pInstanced.setMatrixAt(p, _dummy.matrix);
       }
-      tubeGroup.add(particlesGroup);
-      precipitateParticlesGroups.push(particlesGroup);
+      pInstanced.instanceMatrix.needsUpdate = true;
+      tubeGroup.add(pInstanced);
+      precipitateInstancedMeshes.push(pInstanced);
+      precipitateParticleSpecs.push(pSpecs);
+
+      // Batched Instanced Effervescence Micro-Bubbles (single-pass transparent material, zero transmission pass overhead)
+      const bGeo = new THREE.SphereGeometry(0.014, 10, 10);
+      const bMat = new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        opacity: 0.72,
+        transparent: true,
+        roughness: 0.06,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        depthWrite: false,
+      });
+      const bInstanced = new THREE.InstancedMesh(bGeo, bMat, BUBBLES_PER_TUBE);
+      bInstanced.visible = false;
+      bInstanced.frustumCulled = false;
+      bInstanced.renderOrder = 2;
+      const bSpecs: BubbleSpec[] = [];
+
+      for (let b = 0; b < BUBBLES_PER_TUBE; b++) {
+        const r = Math.random() * 0.70 * (tubeRadius - 0.03);
+        const theta = Math.random() * Math.PI * 2;
+        const spec: BubbleSpec = {
+          x: Math.cos(theta) * r,
+          y: tubeRadius + Math.random() * 0.8,
+          z: Math.sin(theta) * r,
+          scale: 0.5 + Math.random() * 0.9,
+          speed: 0.012 + Math.random() * 0.016,
+          phase: b * 0.7,
+        };
+        bSpecs.push(spec);
+        _dummy.position.set(spec.x, spec.y, spec.z);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.setScalar(spec.scale);
+        _dummy.updateMatrix();
+        bInstanced.setMatrixAt(b, _dummy.matrix);
+      }
+      bInstanced.instanceMatrix.needsUpdate = true;
+      tubeGroup.add(bInstanced);
+      effervescenceInstancedMeshes.push(bInstanced);
+      effervescenceBubbleSpecs.push(bSpecs);
     }
 
     // 6. 3D Bunsen Burner Assembly
@@ -384,7 +579,7 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     const outerFlameMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.82,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
@@ -392,12 +587,12 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     outerFlame.position.set(0, flameHeight / 2, 0);
     flameGroup.add(outerFlame);
 
-    // Inner reducing cone (Sharp vibrant cyan core)
+    // Inner reducing cone (Sharp vibrant core with saturated tones)
     const innerFlameGeo = new THREE.ConeGeometry(0.11, flameHeight * 0.45, 18, 1, true);
     const innerFlameMat = new THREE.MeshBasicMaterial({
       color: 0x0284c7,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.85,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
@@ -412,10 +607,12 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
 
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      transmission: 0.88,
       transparent: true,
       opacity: 0.35,
-      roughness: 0.1,
+      roughness: 0.08,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.05,
+      depthWrite: false,
     });
     const watchGlassGeo = new THREE.CylinderGeometry(0.38, 0.32, 0.04, 24);
     const watchGlass = new THREE.Mesh(watchGlassGeo, glassMat);
@@ -478,8 +675,9 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       animStateRef.current.isFlameTesting = false;
       animStateRef.current.flameTestProgress = -1;
       animStateRef.current.isManualDragging = false;
-      animStateRef.current.coatedCation = null;
-      animStateRef.current.coatedColor = 0x1d4ed8;
+      animStateRef.current.hasTriggeredDipThisRun = false;
+      animStateRef.current.hasTriggeredFlameThisRun = false;
+      animStateRef.current.hasTriggeredManualFlameForDip = false;
       wandInsideTubeRef.current = null;
       wandGroup.position.copy(wandRestPos);
       wandGroup.rotation.copy(wandRestRot);
@@ -500,9 +698,11 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     const dropperGlassGeo = new THREE.CylinderGeometry(0.045, 0.015, 0.95, 16);
     const dropperGlassMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      transmission: 0.9,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.34,
+      roughness: 0.06,
+      clearcoat: 0.9,
+      depthWrite: false,
     });
     const dropperGlass = new THREE.Mesh(dropperGlassGeo, dropperGlassMat);
     dropperGroup.add(dropperGlass);
@@ -548,7 +748,7 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       getPointerCoords(event);
       raycaster.setFromCamera(mouse, camera);
 
-      const wandIntersects = raycaster.intersectObjects([wandGroup, watchGlass], true);
+      const wandIntersects = raycaster.intersectObjects([wandGroup], true);
       if (wandIntersects.length > 0) {
         isDraggingWand = true;
         animStateRef.current.isManualDragging = true;
@@ -565,7 +765,7 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         let obj: THREE.Object3D | null = intersects[0].object;
         while (obj && obj !== rackGroup) {
           if (obj.userData && typeof obj.userData.tubeIndex === 'number') {
-            onSelectTube(obj.userData.tubeIndex);
+            onSelectTubeRef.current(obj.userData.tubeIndex);
             break;
           }
           obj = obj.parent;
@@ -628,11 +828,31 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
                 wandGroup.position.set(burnerX - 0.12, flameCenterY, 0.0);
                 wandGroup.rotation.set(-Math.PI / 3.4, 0, 0.3);
                 setIsSolidWallCollision(false);
-                setWandModeNotice(
-                  animStateRef.current.coatedCation
-                    ? `🔥 Burning ${animStateRef.current.coatedCation}! Observe characteristic atomic flare.`
-                    : 'Holding clean loop in Bunsen flame.'
-                );
+                const coated = animStateRef.current.coatedCation;
+                if (!coated) {
+                  setWandModeNotice('Holding clean loop in Bunsen flame (Orange thermal glow).');
+                } else {
+                  if (!animStateRef.current.hasTriggeredManualFlameForDip) {
+                    animStateRef.current.hasTriggeredManualFlameForDip = true;
+                    onWandFlameIgnitedRef.current?.(coated);
+                  }
+                  if (coated === 'none') {
+                    setWandModeNotice(
+                      'Holding Blank (Distilled Water) in flame: Clean blue flame with no atomic flare (Negative Control).'
+                    );
+                  } else {
+                    const prof = FLAME_EMISSIONS[coated];
+                    if (prof && prof.wavelengthNm > 0) {
+                      setWandModeNotice(
+                        `🔥 Burning ${coated} (${prof.colorName})! λ = ${prof.wavelengthNm} nm.`
+                      );
+                    } else {
+                      setWandModeNotice(
+                        `Holding ${coated} in flame: No persistent atomic flame flare (Negative Flame Response).`
+                      );
+                    }
+                  }
+                }
               } else {
                 wandGroup.position.set(rawX, rawY, Math.max(0.0, planeIntersect.z));
                 wandGroup.rotation.set(-Math.PI / 2.7, 0, 0.2);
@@ -655,17 +875,25 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
               if (animStateRef.current.coatedCation !== targetTube.cation) {
                 animStateRef.current.coatedCation = targetTube.cation;
                 animStateRef.current.coatedColor = targetTube.fluidThreeColor;
+                animStateRef.current.hasTriggeredManualFlameForDip = false;
                 beadMesh.visible = true;
                 beadMat.color.setHex(targetTube.fluidThreeColor);
                 audioEngine.playLiquidDip();
                 setIsWandDipped(true);
-                setCoatedCationLabel(`${targetTube.cation} (${targetTube.label})`);
-                setWandModeNotice(
-                  `★ Dipped! Coated with ${targetTube.cation}. Pull all the way UP to clear mouth and take to flame.`
-                );
-                if (onWandCoated) {
-                  onWandCoated(targetTube.cation, targetTube.fluidColorHex);
+
+                if (targetTube.cation === 'none') {
+                  setCoatedCationLabel(`Blank (Distilled H₂O)`);
+                  setWandModeNotice(
+                    '★ Dipped in Distilled Water (Blank Negative Control). Lift UP to clear mouth and test flame.'
+                  );
+                } else {
+                  setCoatedCationLabel(`${targetTube.cation} (${targetTube.label})`);
+                  setWandModeNotice(
+                    `★ Dipped! Coated with ${targetTube.cation}. Pull all the way UP to clear mouth and take to flame.`
+                  );
                 }
+
+                onWandCoatedRef.current?.(targetTube.cation, targetTube.fluidColorHex);
               }
             }
 
@@ -677,7 +905,7 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
           }
         }
       } else {
-        const wandHits = raycaster.intersectObjects([wandGroup, watchGlass], true);
+        const wandHits = raycaster.intersectObjects([wandGroup], true);
         if (wandHits.length > 0) {
           container.style.cursor = 'grab';
         } else {
@@ -700,20 +928,57 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     window.addEventListener('pointerup', onPointerUp);
 
     // 11. Render & Physics Loop
-    let animId: number;
+    let animId = 0;
+    let isDisposed = false;
     const clock = new THREE.Clock();
-    let lastAnchor = { x: -9999, y: -9999, visible: false };
+    let lastAnchorX = -9999;
+    let lastAnchorY = -9999;
+    let lastAnchorVisible = false;
+
+    const afterDraw = (cb: () => void) => {
+      if (typeof MessageChannel !== 'undefined') {
+        const mc = new MessageChannel();
+        mc.port1.onmessage = () => {
+          if (!isDisposed) cb();
+        };
+        mc.port2.postMessage(null);
+      } else {
+        setTimeout(() => {
+          if (!isDisposed) cb();
+        }, 16);
+      }
+    };
 
     const animate = () => {
-      animId = requestAnimationFrame(animate);
-      const delta = clock.getDelta();
+      if (isDisposed) return;
+
+      const delta = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
+
+      if (cameraGoalRef.current.active) {
+        const goal = cameraGoalRef.current;
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, goal.pos.x, 7, delta);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, goal.pos.y, 7, delta);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, goal.pos.z, 7, delta);
+        controls.target.x = THREE.MathUtils.damp(controls.target.x, goal.target.x, 7, delta);
+        controls.target.y = THREE.MathUtils.damp(controls.target.y, goal.target.y, 7, delta);
+        controls.target.z = THREE.MathUtils.damp(controls.target.z, goal.target.z, 7, delta);
+        if (
+          camera.position.distanceTo(goal.pos) < 0.015 &&
+          controls.target.distanceTo(goal.target) < 0.015
+        ) {
+          camera.position.copy(goal.pos);
+          controls.target.copy(goal.target);
+          goal.active = false;
+        }
+      }
+
       controls.update();
 
       const currentState = stateRef.current;
       const activeTube = currentState.tubes[currentState.activeTubeIndex] || currentState.tubes[0];
 
-      // 11a. Dynamic Fluid Height & Volume Expansion
+      // 11a. Dynamic Fluid Height, Instanced Precipitates & Instanced Effervescence
       currentState.tubes.forEach((t, idx) => {
         const fluidMesh = fluidMeshes[idx];
         const meniscusMesh = meniscusMeshes[idx];
@@ -727,19 +992,53 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
           (meniscusMesh.material as THREE.MeshBasicMaterial).color.setHex(t.fluidThreeColor);
         }
 
-        if (precipitateParticlesGroups[idx]) {
-          precipitateParticlesGroups[idx].visible = t.hasPrecipitate;
+        const pInstanced = precipitateInstancedMeshes[idx];
+        const pSpecs = precipitateParticleSpecs[idx];
+        if (pInstanced && pSpecs) {
+          pInstanced.visible = t.hasPrecipitate;
           if (t.hasPrecipitate && t.precipitate) {
-            precipitateParticlesGroups[idx].children.forEach((pMesh, pIdx) => {
-              ((pMesh as THREE.Mesh).material as THREE.MeshStandardMaterial).color.setHex(
-                t.precipitate!.threeColor
-              );
-              pMesh.position.y -= 0.0003;
-              if (pMesh.position.y < tubeRadius + 0.05) {
-                pMesh.position.y = tubeRadius + 0.35 + (pIdx % 6) * 0.08;
+            (pInstanced.material as THREE.MeshStandardMaterial).color.setHex(
+              t.precipitate.threeColor
+            );
+            for (let p = 0; p < pSpecs.length; p++) {
+              const spec = pSpecs[p];
+              spec.y -= 0.018 * delta;
+              if (spec.y < tubeRadius + 0.05) {
+                spec.y = tubeRadius + 0.35 + (p % 6) * 0.08;
               }
-              pMesh.rotation.y += 0.008;
-            });
+              spec.ry += 0.48 * delta;
+              _dummy.position.set(spec.x, spec.y, spec.z);
+              _dummy.rotation.set(spec.rx, spec.ry, spec.rz);
+              _dummy.scale.setScalar(spec.scale);
+              _dummy.updateMatrix();
+              pInstanced.setMatrixAt(p, _dummy.matrix);
+            }
+            pInstanced.instanceMatrix.needsUpdate = true;
+          }
+        }
+
+        const bInstanced = effervescenceInstancedMeshes[idx];
+        const bSpecs = effervescenceBubbleSpecs[idx];
+        if (bInstanced && bSpecs) {
+          const isEffervescing = Boolean(t.hasEffervescence);
+          bInstanced.visible = isEffervescing;
+          if (isEffervescing) {
+            const currentHeight = Math.max(0.35, Math.min(1.55, (t.fluidVolumeMl / 10.0) * 1.50));
+            const fluidTopY = tubeRadius + currentHeight;
+            for (let b = 0; b < bSpecs.length; b++) {
+              const spec = bSpecs[b];
+              spec.y += spec.speed * (delta * 60);
+              const wobbleX = Math.sin(elapsed * 15.0 + spec.phase) * 0.008;
+              if (spec.y > fluidTopY - 0.02) {
+                spec.y = tubeRadius + 0.04 + ((b % 5) * 0.024);
+              }
+              _dummy.position.set(spec.x + wobbleX, spec.y, spec.z);
+              _dummy.rotation.set(0, 0, 0);
+              _dummy.scale.setScalar(spec.scale);
+              _dummy.updateMatrix();
+              bInstanced.setMatrixAt(b, _dummy.matrix);
+            }
+            bInstanced.instanceMatrix.needsUpdate = true;
           }
         }
       });
@@ -748,15 +1047,12 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       collar.rotation.y = THREE.MathUtils.degToRad(currentState.airVaneAngleDeg);
 
       // 11c. Automated Flame Test Animation Sequence (8.0 Seconds Full Laboratory Protocol)
-      const currentCation = animStateRef.current.coatedCation || activeTube.cation;
-      const flameProfile = FLAME_EMISSIONS[currentCation] || FLAME_EMISSIONS['Cu2+'];
       let isLoopInFlame = false;
 
-      const flamePos = new THREE.Vector3(1.50, 0.16 + barrelHeight + 0.55, 0.0);
-      const loopWorldPos = new THREE.Vector3();
-      loopMesh.getWorldPosition(loopWorldPos);
+      _flamePos.set(1.50, 0.16 + barrelHeight + 0.55, 0.0);
+      loopMesh.getWorldPosition(_loopWorldPos);
 
-      if (loopWorldPos.distanceTo(flamePos) < 0.45) {
+      if (_loopWorldPos.distanceTo(_flamePos) < 0.45) {
         isLoopInFlame = true;
       }
 
@@ -776,11 +1072,8 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         if (p < 0.14) {
           // Phase 1: Lift from ceramic watch glass and rotate upright
           const subP = p / 0.14;
-          wandGroup.position.lerpVectors(
-            wandRestPos,
-            new THREE.Vector3(wandRestPos.x, tubeTopY, wandRestPos.z),
-            subP
-          );
+          _lerpB.set(wandRestPos.x, tubeTopY, wandRestPos.z);
+          wandGroup.position.lerpVectors(wandRestPos, _lerpB, subP);
           wandGroup.rotation.set(
             THREE.MathUtils.lerp(wandRestRot.x, -Math.PI / 2, subP),
             THREE.MathUtils.lerp(wandRestRot.y, 0, subP),
@@ -789,11 +1082,9 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         } else if (p < 0.28) {
           // Phase 2: Traverse horizontally to align directly ABOVE top mouth opening
           const subP = (p - 0.14) / 0.14;
-          wandGroup.position.lerpVectors(
-            new THREE.Vector3(wandRestPos.x, tubeTopY, wandRestPos.z),
-            new THREE.Vector3(tubeX, tubeTopY, 0.0),
-            subP
-          );
+          _lerpA.set(wandRestPos.x, tubeTopY, wandRestPos.z);
+          _lerpB.set(tubeX, tubeTopY, 0.0);
+          wandGroup.position.lerpVectors(_lerpA, _lerpB, subP);
           wandGroup.rotation.set(-Math.PI / 2, 0, 0);
         } else if (p < 0.40) {
           // Phase 3: Descend straight through mouth DEEP into the liquid!
@@ -803,20 +1094,24 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
             THREE.MathUtils.lerp(tubeTopY, fluidSubmergedY, subP),
             0.0
           );
-          if (subP > 0.8 && !animStateRef.current.coatedCation) {
+          if (subP > 0.4 && !animStateRef.current.hasTriggeredDipThisRun) {
+            animStateRef.current.hasTriggeredDipThisRun = true;
             animStateRef.current.coatedCation = activeTube.cation;
             animStateRef.current.coatedColor = activeTube.fluidThreeColor;
             beadMesh.visible = true;
             beadMat.color.setHex(activeTube.fluidThreeColor);
             audioEngine.playLiquidDip();
             setIsWandDipped(true);
-            setCoatedCationLabel(`${activeTube.cation} (${activeTube.label})`);
+            setCoatedCationLabel(
+              activeTube.cation === 'none'
+                ? 'Blank (Distilled H₂O)'
+                : `${activeTube.cation} (${activeTube.label})`
+            );
+            onWandCoatedRef.current?.(activeTube.cation, activeTube.fluidColorHex);
           }
         } else if (p < 0.52) {
           // Phase 4: Submerged dwell in solution (1.2s coating hold)
           wandGroup.position.set(tubeX, fluidSubmergedY, 0.0);
-          beadMesh.visible = true;
-          beadMat.color.setHex(activeTube.fluidThreeColor);
         } else if (p < 0.62) {
           // Phase 5: Rise straight up through mouth to clear the rim
           const subP = (p - 0.52) / 0.10;
@@ -828,11 +1123,9 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         } else if (p < 0.72) {
           // Phase 6: Traverse across to Bunsen burner flame and tilt to 35°
           const subP = (p - 0.62) / 0.10;
-          wandGroup.position.lerpVectors(
-            new THREE.Vector3(tubeX, tubeTopY, 0.0),
-            new THREE.Vector3(flamePos.x - 0.12, flamePos.y, 0.0),
-            subP
-          );
+          _lerpA.set(tubeX, tubeTopY, 0.0);
+          _lerpB.set(_flamePos.x - 0.12, _flamePos.y, 0.0);
+          wandGroup.position.lerpVectors(_lerpA, _lerpB, subP);
           wandGroup.rotation.set(
             THREE.MathUtils.lerp(-Math.PI / 2, -Math.PI / 3.4, subP),
             0,
@@ -840,31 +1133,33 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
           );
         } else if (p < 0.90) {
           // Phase 7: EXTENDED FLAME RESIDENCE (3.5s in hot zone!)
-          wandGroup.position.set(flamePos.x - 0.12, flamePos.y, 0.0);
+          wandGroup.position.set(_flamePos.x - 0.12, _flamePos.y, 0.0);
           wandGroup.rotation.set(-Math.PI / 3.4, 0, 0.3);
           isLoopInFlame = true;
-          if (p > 0.74 && onWandFlameIgnited && animStateRef.current.coatedCation) {
-            onWandFlameIgnited(animStateRef.current.coatedCation);
+          animStateRef.current.coatedCation = activeTube.cation;
+          if (p > 0.74 && !animStateRef.current.hasTriggeredFlameThisRun) {
+            animStateRef.current.hasTriggeredFlameThisRun = true;
+            onWandFlameIgnitedRef.current?.(activeTube.cation);
           }
         } else if (p < 1.0) {
           // Phase 8: Retract and return to watch glass stand
           const subP = (p - 0.90) / 0.10;
-          wandGroup.position.lerpVectors(
-            new THREE.Vector3(flamePos.x - 0.12, flamePos.y, 0.0),
-            wandRestPos,
-            subP
-          );
+          _lerpA.set(_flamePos.x - 0.12, _flamePos.y, 0.0);
+          wandGroup.position.lerpVectors(_lerpA, wandRestPos, subP);
           wandGroup.rotation.set(
             THREE.MathUtils.lerp(-Math.PI / 3.4, wandRestRot.x, subP),
-            THREE.MathUtils.lerp(0, wandRestRot.y, subP),
+            0,
             THREE.MathUtils.lerp(0.3, wandRestRot.z, subP)
           );
         } else {
           animStateRef.current.isFlameTesting = false;
           animStateRef.current.flameTestProgress = -1;
+          animStateRef.current.hasTriggeredDipThisRun = false;
+          animStateRef.current.hasTriggeredFlameThisRun = false;
           wandGroup.position.copy(wandRestPos);
           wandGroup.rotation.copy(wandRestRot);
           setWandModeNotice('Test complete! Grab wand to try other tubes or click Flame Test.');
+          onFlameTestCompleteRef.current?.();
         }
       }
 
@@ -878,11 +1173,40 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         let targetFlameColor = 0x38bdf8; // Default oxidizing blue
         let targetCoreColor = 0x0284c7;
 
-        if (isLoopInFlame && animStateRef.current.coatedCation) {
-          // Only a coated wand produces the atomic emission color.
-          targetFlameColor = flameProfile.flameThreeColor;
-          targetCoreColor = 0xfef08a;
-          flameLight.intensity = 2.4 + Math.sin(elapsed * 25.0) * 0.4;
+        // Determine cation currently burning in the flame:
+        // In auto-test mode: strictly activeTube.cation!
+        // In manual wand mode: animStateRef.current.coatedCation
+        const currentBurningCation: CationType = animStateRef.current.isFlameTesting
+          ? activeTube.cation
+          : (animStateRef.current.coatedCation || 'none');
+
+        const burningProfile = FLAME_EMISSIONS[currentBurningCation] || FLAME_EMISSIONS['none'];
+
+        const hasFlameEmission =
+          isLoopInFlame &&
+          burningProfile &&
+          burningProfile.wavelengthNm > 0 &&
+          currentBurningCation !== 'none';
+
+        if (hasFlameEmission) {
+          targetFlameColor = burningProfile.flameThreeColor;
+          targetCoreColor = burningProfile.coreThreeColor ?? burningProfile.flameThreeColor;
+
+          flameLight.intensity = 2.8 + Math.sin(elapsed * 25.0) * 0.4;
+          (loopMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0xf97316);
+          (loopMesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.95;
+        } else if (isLoopInFlame) {
+          // Loop in flame with Blank (none) - Negative Control
+          // Clean Bunsen flame (no salt flare); loop glows orange from thermal heat
+          if (currentState.bunsenMode === 'safety') {
+            targetFlameColor = 0xf59e0b;
+            targetCoreColor = 0xd97706;
+            flameLight.intensity = 1.3 + Math.sin(elapsed * 12.0) * 0.2;
+          } else {
+            targetFlameColor = 0x38bdf8;
+            targetCoreColor = 0x0284c7;
+            flameLight.intensity = 1.7 + Math.sin(elapsed * 20.0) * 0.25;
+          }
           (loopMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0xf97316);
           (loopMesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.85;
         } else if (currentState.bunsenMode === 'safety') {
@@ -941,48 +1265,76 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         }
       }
 
-      // 11f. Report active test tube 2D screen coordinate for the Macro Inset Leader Line
-      if (onActiveTubeAnchorUpdate && tubeGroups[currentState.activeTubeIndex]) {
+      // 11f. Report active test tube 2D screen coordinate ONLY when changed
+      const anchorCb = onAnchorUpdateRef.current;
+      if (anchorCb && tubeGroups[currentState.activeTubeIndex]) {
         const targetTube = tubeGroups[currentState.activeTubeIndex];
-        const worldPos = new THREE.Vector3();
-        targetTube.getWorldPosition(worldPos);
-        worldPos.y += 1.40;
+        targetTube.getWorldPosition(_tubeWorldPos);
+        _tubeWorldPos.y += 1.40;
 
-        const screenPos = worldPos.clone().project(camera);
-        const isVisible = screenPos.z < 1.0;
-        const screenX = ((screenPos.x + 1) / 2) * container.clientWidth;
-        const screenY = ((-screenPos.y + 1) / 2) * container.clientHeight;
+        _screenPos.copy(_tubeWorldPos).project(camera);
+        const isVisible = _screenPos.z < 1.0;
+        const screenX = Math.round(((_screenPos.x + 1) / 2) * container.clientWidth);
+        const screenY = Math.round(((-_screenPos.y + 1) / 2) * container.clientHeight);
 
         if (
-          Math.abs(screenX - lastAnchor.x) > 1.0 ||
-          Math.abs(screenY - lastAnchor.y) > 1.0 ||
-          isVisible !== lastAnchor.visible
+          screenX !== lastAnchorX ||
+          screenY !== lastAnchorY ||
+          isVisible !== lastAnchorVisible
         ) {
-          lastAnchor = { x: screenX, y: screenY, visible: isVisible };
-          onActiveTubeAnchorUpdate({ x: screenX, y: screenY, visible: isVisible });
+          lastAnchorX = screenX;
+          lastAnchorY = screenY;
+          lastAnchorVisible = isVisible;
+          anchorCb({ x: screenX, y: screenY, visible: isVisible });
         }
       }
 
       renderer.render(scene, camera);
+
+      if (isSoftwareGl) {
+        afterDraw(animate);
+      } else {
+        animId = requestAnimationFrame(animate);
+      }
     };
 
-    animate();
+    animId = requestAnimationFrame(animate);
 
     const handleResize = () => {
-      if (!container) return;
-      camera.aspect = container.clientWidth / container.clientHeight;
+      if (!container || isDisposed) return;
+      const w = Math.max(1, container.clientWidth);
+      const h = Math.max(1, container.clientHeight);
+      camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.setSize(w, h);
     };
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(container);
     window.addEventListener('resize', handleResize);
 
     return () => {
+      isDisposed = true;
       cancelAnimationFrame(animId);
+      resizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      controls.removeEventListener('start', handleControlsStart);
       controls.dispose();
+
+      // Dispose all scene geometries & materials to prevent GPU memory leaks
+      scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
+          obj.geometry?.dispose();
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((m) => m?.dispose());
+          } else {
+            obj.material?.dispose();
+          }
+        }
+      });
+
       renderer.dispose();
       if (container && renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -990,16 +1342,24 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     };
   }, []);
 
+  const presetButtons: Array<{ id: SaltCameraPreset; label: string }> = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'rack', label: 'Tube Rack' },
+    { id: 'burner', label: 'Bunsen Flame' },
+  ];
+
   return (
-    <div
-      ref={mountRef}
-      className="w-full h-full relative select-none"
-      title="3D Salt Analysis Rig: Drag wand to dip in tubes and hold in flame · Click tubes to select · Drag canvas to orbit"
-    >
+    <div className="relative w-full h-full select-none">
+      <div
+        ref={mountRef}
+        className="w-full h-full relative"
+        title="3D Salt Analysis Rig: Drag wand to dip in tubes and hold in flame · Click tubes to select · Drag canvas to orbit"
+      />
+
       {/* Floating Interactive Wand Status Banner */}
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 pointer-events-auto flex items-center gap-2 bg-[#141416]/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-neutral-700 shadow-xl text-xs font-mono text-white">
+      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 pointer-events-auto flex items-center gap-2 bg-[#141416]/95 px-3.5 py-1.5 rounded-full border border-neutral-700 shadow-xl text-xs font-mono text-white">
         {isSolidWallCollision ? (
-          <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 animate-bounce" />
+          <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
         ) : (
           <Hand className="w-3.5 h-3.5 text-amber-400 shrink-0" />
         )}
@@ -1013,8 +1373,8 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         </span>
 
         {isWandDipped && coatedCationLabel && (
-          <span className="ml-1 px-2 py-0.5 rounded bg-amber-950/80 border border-amber-500/50 text-[10px] font-bold text-amber-300 flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3 text-amber-400" />
+          <span className="ml-1 px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/50 text-[10px] font-bold text-emerald-300 flex items-center gap-1">
+            <CheckCircle2 className="w-3 h-3 text-emerald-400" />
             <span>Coated: {coatedCationLabel}</span>
           </span>
         )}
@@ -1029,6 +1389,26 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
           <RotateCcw className="w-2.5 h-2.5" />
           <span>Reset Wand</span>
         </button>
+      </div>
+
+      {/* Camera View Presets Switcher */}
+      <div className="absolute bottom-3 right-4 z-20 flex items-center gap-1 bg-[#eae5d8] border border-[#cdc7b5] rounded-md p-1 shadow-md select-none font-mono">
+        <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 px-1.5">
+          VIEW:
+        </span>
+        {presetButtons.map((btn) => (
+          <button
+            key={btn.id}
+            onClick={() => handleSelectCameraPreset(btn.id)}
+            className={`px-2 py-1 text-[10px] font-bold uppercase rounded transition-colors cursor-pointer ${
+              activePreset === btn.id
+                ? 'bg-[#141416] text-white'
+                : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800'
+            }`}
+          >
+            {btn.label}
+          </button>
+        ))}
       </div>
     </div>
   );

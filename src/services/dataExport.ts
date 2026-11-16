@@ -122,3 +122,243 @@ export function downloadTitrationCsv(filename: string, csvContent: string): void
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+export interface CrystallizationReportData {
+  soluteName: string;
+  formula: string;
+  crystalHabit: string;
+  crudeMassG: number;
+  solventVolumeMl: number;
+  effectiveFinalTempC: number;
+  coolingMode: string;
+  hasSeedCrystal: boolean;
+  isHotFiltered: boolean;
+  hasColdWash: boolean;
+  isWeighedOnWatchGlass: boolean;
+  hotFilterLossG: number;
+  theoreticalMaxCrystalsG: number;
+  theoreticalMaxRecoveryPct: number;
+  actualMassG: number;
+  actualRecoveryPct: number;
+  unrecoverableInSolventG: number;
+  purityPct: number;
+  grade: string;
+  crystalHabitRating: string;
+  meltingPointPureC: number;
+  meltingPointObservedC: number;
+  feedback: string[];
+  integrityScore: number;
+}
+
+export function generateCrystallizationReportTxt(data: CrystallizationReportData): string {
+  const lines: string[] = [
+    '====================================================================',
+    'CHEMLAB 03 - CERTIFICATE OF ANALYSIS // RECRYSTALLIZATION DOSSIER',
+    '====================================================================',
+    `Generated:                 ${new Date().toISOString()}`,
+    `Solute System:             ${data.soluteName} (${data.formula})`,
+    `Expected Crystal Habit:    ${data.crystalHabit}`,
+    `Crystallographic Rating:   ${data.crystalHabitRating} [Grade: ${data.grade}]`,
+    `Technique Integrity Score: ${data.integrityScore}/100`,
+    '',
+    '--- PROCESS PARAMETERS ---',
+    `Cooling Regime:            ${data.coolingMode}`,
+    `Seed Crystal Introduced:   ${data.hasSeedCrystal ? 'Yes' : 'No'}`,
+    `Hot Gravity Filtration:    ${data.isHotFiltered ? 'Completed' : 'Skipped'}`,
+    `0°C Cold Solvent Wash:     ${data.hasColdWash ? 'Completed' : 'Skipped'}`,
+    `Watch Glass Balance:       ${data.isWeighedOnWatchGlass ? 'Weighed' : 'Not yet weighed'}`,
+    `Lowest Cooling Temp:       ${data.effectiveFinalTempC.toFixed(1)} °C`,
+    `Final Solvent Volume:      ${data.solventVolumeMl.toFixed(1)} mL H₂O`,
+    '',
+    '--- QUANTITATIVE GRAVIMETRIC BALANCE ---',
+    `Initial Crude Charge:      ${data.crudeMassG.toFixed(2)} g`,
+    `Theoretical Max Yield:     ${data.theoreticalMaxCrystalsG.toFixed(2)} g (${data.theoreticalMaxRecoveryPct.toFixed(1)}%)`,
+    `Actual Recovered Crystals: ${data.actualMassG.toFixed(2)} g (${data.actualRecoveryPct.toFixed(1)}%)`,
+    `Retained in Mother Liquor: ${data.unrecoverableInSolventG.toFixed(2)} g`,
+  ];
+
+  if (data.hotFilterLossG > 0.1) {
+    lines.push(`Premature Hot Filter Loss: -${data.hotFilterLossG.toFixed(2)} g`);
+  }
+
+  lines.push(
+    '',
+    '--- THERMAL PURITY VERIFICATION ---',
+    `Calculated Product Purity: ${data.purityPct.toFixed(1)}%`,
+    `Literature Pure MP:        ${data.meltingPointPureC.toFixed(1)} °C`,
+    `Observed Sample MP:        ${data.meltingPointObservedC.toFixed(1)} °C`,
+    '',
+    '--- ANALYTICAL TECHNIQUE AUDIT ---',
+    ...data.feedback.map((item) => `* ${item}`),
+    '===================================================================='
+  );
+
+  return lines.join('\n');
+}
+
+export function downloadTextReport(filename: string, content: string): void {
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  link.style.visibility = 'hidden';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export interface SaltForensicReportData {
+  sampleCode: string;
+  sampleTitle: string;
+  trueSaltName: string;
+  trueFormula: string;
+  submittedCation: string;
+  submittedAnion: string;
+  submittedFlameColor: string;
+  cationCorrect: boolean;
+  anionCorrect: boolean;
+  flameCorrect: boolean;
+  score: number;
+  grade: string;
+  passed: boolean;
+  feedback: string;
+  techniqueAnalysis: string;
+  chemicalEquations: string[];
+}
+
+export function generateSaltForensicReportTxt(data: SaltForensicReportData): string {
+  const lines: string[] = [
+    '====================================================================',
+    'CHEMLAB 02 - FORENSIC INORGANIC SALT IDENTIFICATION REPORT',
+    '====================================================================',
+    `Generated:              ${new Date().toISOString()}`,
+    `Sample Specimen:        ${data.sampleCode} (${data.sampleTitle})`,
+    `Final Designation:      ${data.grade}`,
+    `Composite Exam Score:   ${data.score}/100 [${data.passed ? 'PASSED' : 'REVIEW REQUIRED'}]`,
+    '',
+    '--- RUBRIC BREAKDOWN (45 / 45 / 10) ---',
+    `1. Cation (45 pts):     ${data.submittedCation} -> ${data.cationCorrect ? 'VERIFIED (45/45)' : 'INCORRECT (0/45)'}`,
+    `2. Anion (45 pts):      ${data.submittedAnion} -> ${data.anionCorrect ? 'VERIFIED (45/45)' : 'INCORRECT (0/45)'}`,
+    `3. Flame Line (10 pts): ${data.submittedFlameColor} -> ${data.flameCorrect ? 'ACCURATE (10/10)' : 'DEVIATION (0/10)'}`,
+    '',
+    '--- TRUE CHEMICAL FORMULATION ---',
+    `Compound Identity:      ${data.trueSaltName} (${data.trueFormula})`,
+    '',
+    '--- CONFIRMATORY IONIC EQUATIONS ---',
+    ...data.chemicalEquations.map((eq) => `* ${eq}`),
+    '',
+    '--- EXAMINER FEEDBACK ---',
+    data.feedback,
+    data.techniqueAnalysis,
+    '====================================================================',
+  ];
+
+  return lines.join('\n');
+}
+
+export interface DistillationCsvRow {
+  distilledMl: number;
+  potTempC: number;
+  headTempC: number;
+  vaporMoleFrac: number;
+  potMoleFrac: number;
+  activeCut: string;
+}
+
+function escapeSpreadsheetCell(raw: string | number): string {
+  const str = String(raw);
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+}
+
+export function generateDistillationCsv(
+  mixtureName: string,
+  apparatusMode: string,
+  isUnknownMode: boolean,
+  rows: DistillationCsvRow[]
+): string {
+  const safeMix = escapeSpreadsheetCell(isUnknownMode ? 'UNKNOWN SPECIMEN' : mixtureName);
+  const safeMode = escapeSpreadsheetCell(apparatusMode.toUpperCase());
+  const lines: string[] = [
+    '# ========================================================',
+    '# CHEMLAB 04 - VAPOR-LIQUID EQUILIBRIUM DISTILLATION DATASET',
+    '# ========================================================',
+    `# Feed Mixture: ${safeMix}`,
+    `# Column Mode:  ${safeMode}`,
+    `# Timestamp:    ${new Date().toISOString()}`,
+    '# ========================================================',
+    '',
+    'Index,Distilled_mL,Pot_Temp_C,Head_Temp_C,Vapor_Mole_Frac,Pot_Mole_Frac,Receiver_Cut',
+  ];
+
+  rows.forEach((r, idx) => {
+    const xVal = isUnknownMode ? 'MASKED' : r.potMoleFrac.toFixed(4);
+    const yVal = isUnknownMode ? 'MASKED' : r.vaporMoleFrac.toFixed(4);
+    lines.push(
+      `${idx + 1},${r.distilledMl.toFixed(2)},${r.potTempC.toFixed(2)},${r.headTempC.toFixed(2)},${yVal},${xVal},${escapeSpreadsheetCell(r.activeCut)}`
+    );
+  });
+
+  return lines.join('\n');
+}
+
+export interface DistillationForensicReportInput {
+  sampleCode: string;
+  sampleTitle: string;
+  guessedMixtureName: string;
+  guessedVolatilePct: number;
+  evaluation: {
+    score: number;
+    grade: string;
+    passed: boolean;
+    systemCorrect: boolean;
+    compositionErrorPct: number;
+    compositionPoints: number;
+    separationPoints: number;
+    heartPurityPct: number;
+    heartVolumeMl: number;
+    feedback: string;
+    techniqueAudit: string;
+    trueMixtureName: string;
+    trueInitialVolatilePct: number;
+  };
+  state: {
+    apparatusMode: string;
+    totalDistilledMl: number;
+    uncondensedVaporLossMl: number;
+    bumpingEvents: number;
+  };
+}
+
+export function generateDistillationReportTxt(input: DistillationForensicReportInput): string {
+  const ev = input.evaluation;
+  const lines: string[] = [
+    '====================================================================',
+    'CHEMLAB 04 - DISTILLATION & VLE SEPARATION FORENSIC REPORT',
+    '====================================================================',
+    `Generated:              ${new Date().toISOString()}`,
+    `Specimen:               ${escapeSpreadsheetCell(input.sampleCode)} (${escapeSpreadsheetCell(input.sampleTitle)})`,
+    `Final Designation:      ${ev.grade}`,
+    `Composite Score:        ${ev.score}/100 [${ev.passed ? 'PASSED' : 'REVIEW REQUIRED'}]`,
+    '',
+    '--- RUBRIC BREAKDOWN (40 / 35 / 25) ---',
+    `1. Binary Pair (40pt):  Submitted ${escapeSpreadsheetCell(input.guessedMixtureName)} -> ${ev.systemCorrect ? 'VERIFIED (40/40)' : 'INCORRECT (0/40)'}`,
+    `2. Feed mol% (35pt):    Submitted ${input.guessedVolatilePct.toFixed(1)}% (Error ${ev.compositionErrorPct.toFixed(1)}%) -> ${ev.compositionPoints}/35`,
+    `3. Heart Purity (25pt): ${ev.heartVolumeMl.toFixed(1)} mL @ ${ev.heartPurityPct.toFixed(1)}% -> ${ev.separationPoints}/25`,
+    '',
+    '--- TRUE FORMULATION & TELEMETRY ---',
+    `True Binary Mixture:    ${ev.trueMixtureName} (${ev.trueInitialVolatilePct}% volatile)`,
+    `Apparatus Mode:         ${input.state.apparatusMode}`,
+    `Total Distilled:        ${input.state.totalDistilledMl.toFixed(2)} mL`,
+    `Uncondensed Vapor Loss: ${input.state.uncondensedVaporLossMl.toFixed(2)} mL`,
+    `Bumping Events:         ${input.state.bumpingEvents}`,
+    '',
+    '--- EXAMINER AUDIT ---',
+    ev.feedback,
+    ev.techniqueAudit,
+    '====================================================================',
+  ];
+
+  return lines.join('\n');
+}
