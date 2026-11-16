@@ -61,7 +61,7 @@ export const DistillationSidebar: React.FC<DistillationSidebarProps> = ({
   };
 
   return (
-    <aside className="w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-4 shrink-0 overflow-y-auto select-none space-y-3.5 text-neutral-900">
+    <aside className="lab-panel-contain w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-4 shrink-0 overflow-y-auto space-y-3.5 text-neutral-900">
       {/* 1. Protocol Progress Header */}
       <div>
         <div className="text-[11px] font-mono uppercase tracking-wider text-neutral-600 font-bold">

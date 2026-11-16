@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   X,
   Award,
@@ -19,6 +19,7 @@ import {
   UnknownEvaluationResult,
   evaluateUnknownSubmission,
 } from '../services/unknownSamples';
+import { ModalDialog } from './ModalDialog';
 
 interface UnknownSampleModalProps {
   isOpen: boolean;
@@ -44,6 +45,9 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
   const [inputMolarity, setInputMolarity] = useState<string>('');
   const [evaluation, setEvaluation] = useState<UnknownEvaluationResult | null>(null);
   const [showFormulaHelp, setShowFormulaHelp] = useState<boolean>(false);
+  const [molarityError, setMolarityError] = useState<string | null>(null);
+  const [hasBlurredInput, setHasBlurredInput] = useState<boolean>(false);
+  const molarityInputRef = useRef<HTMLInputElement>(null);
 
   // Suggested calculation based on physical volume dispensed so far:
   // C_acid = (0.100 M * V_dispensed) / 25.0 mL
@@ -52,11 +56,29 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
     currentSample.sampleVolumeMl
   ).toFixed(4);
 
+  const validateMolarity = (raw: string): string | null => {
+    if (!raw.trim()) {
+      return 'Error: Enter your calculated molarity (0.001 to 2.000 mol/L).';
+    }
+    const val = parseFloat(raw);
+    if (!Number.isFinite(val) || val < 0.001 || val > 2.0) {
+      return 'Error: Enter a molarity value between 0.001 and 2.000 mol/L.';
+    }
+    return null;
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const val = parseFloat(inputMolarity);
-    if (isNaN(val) || val <= 0) return;
+    setHasBlurredInput(true);
+    const err = validateMolarity(inputMolarity);
+    if (err) {
+      setMolarityError(err);
+      molarityInputRef.current?.focus();
+      return;
+    }
 
+    setMolarityError(null);
+    const val = parseFloat(inputMolarity);
     const result = evaluateUnknownSubmission(activeSampleId, val, currentDispensedVolume);
     setEvaluation(result);
     if (onSubmitResult) {
@@ -66,38 +88,42 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
 
   const handleQuickFillFromTitre = () => {
     setInputMolarity(formulaSuggestedMolarity);
+    setMolarityError(null);
   };
 
   const handleResetForNewAttempt = () => {
     setEvaluation(null);
     setInputMolarity('');
+    setMolarityError(null);
+    setHasBlurredInput(false);
     onApplySampleToLab(activeSampleId);
   };
 
   if (!isOpen) return null;
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm select-none">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          transition={{ duration: 0.2 }}
-          className="w-full max-w-xl bg-[#f5f2e9] border-[2.5px] border-neutral-900 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-          style={{
-            boxShadow: '0 24px 48px -12px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.15)',
-          }}
-        >
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy="unknown-sample-modal-title"
+      className="w-full max-w-xl"
+    >
+      <div
+        className="w-full bg-[#f5f2e9] border-[2.5px] border-neutral-900 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+        style={{
+          boxShadow: '0 24px 48px -12px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.15)',
+        }}
+      >
           {/* Top Title Bar */}
           <div className="bg-[#141416] px-4 py-3 flex items-center justify-between border-b border-neutral-800 text-neutral-200">
             <div className="flex items-center gap-2">
               <FlaskConical className="w-4 h-4 text-amber-400" />
-              <span className="font-mono text-xs font-bold uppercase tracking-wider text-amber-400">
+              <h2 id="unknown-sample-modal-title" className="font-mono text-xs font-bold uppercase tracking-wider text-amber-400">
                 PRACTICAL EXAM // UNKNOWN ACID QUANTITATION
-              </span>
+              </h2>
             </div>
             <button
+              type="button"
               onClick={onClose}
               className="p-1 hover:bg-neutral-800 rounded text-neutral-400 hover:text-white transition-colors"
               aria-label="Close modal"
@@ -209,23 +235,51 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
 
             {/* 3. Quantitative Molarity Submission Form */}
             {!evaluation ? (
-              <form onSubmit={handleSubmit} className="space-y-3">
+              <form onSubmit={handleSubmit} noValidate className="space-y-3">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-mono font-bold uppercase tracking-wider text-neutral-800">
+                  <label
+                    htmlFor="unknown-molarity-input"
+                    className="block text-xs font-mono font-bold uppercase tracking-wider text-neutral-800"
+                  >
                     Enter Calculated Analyte Concentration (M):
                   </label>
+                  <span id="unknown-molarity-hint" className="block text-[10.5px] font-mono text-neutral-600">
+                    Range: 0.001 – 2.000 mol/L (e.g. 0.0840)
+                  </span>
                   <div className="flex gap-2">
                     <div className="relative flex-1">
                       <input
+                        ref={molarityInputRef}
+                        id="unknown-molarity-input"
                         type="number"
                         step="0.0001"
                         min="0.001"
                         max="2.000"
                         required
                         value={inputMolarity}
-                        onChange={(e) => setInputMolarity(e.target.value)}
+                        aria-invalid={molarityError ? 'true' : 'false'}
+                        aria-describedby={
+                          molarityError
+                            ? 'unknown-molarity-hint unknown-molarity-error'
+                            : 'unknown-molarity-hint'
+                        }
+                        onBlur={() => {
+                          setHasBlurredInput(true);
+                          if (inputMolarity.trim()) {
+                            setMolarityError(validateMolarity(inputMolarity));
+                          }
+                        }}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setInputMolarity(next);
+                          if (hasBlurredInput || molarityError) {
+                            setMolarityError(validateMolarity(next));
+                          }
+                        }}
                         placeholder="e.g. 0.0840"
-                        className="w-full px-3 py-2 bg-white border-2 border-neutral-900 rounded-lg font-mono text-sm font-bold text-neutral-950 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        className={`lab-input w-full px-3 py-2 bg-white border-2 border-neutral-900 rounded-lg font-mono text-sm font-bold text-neutral-950 focus:outline-none focus:ring-2 focus:ring-amber-500 ${
+                          molarityError ? 'user-invalid-fallback' : ''
+                        }`}
                       />
                       <span className="absolute right-3 top-2.5 text-xs font-mono font-bold text-neutral-500">
                         mol/L (M)
@@ -242,13 +296,26 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
                       Fill from Titre
                     </button>
                   </div>
+                  <div
+                    id="unknown-molarity-error"
+                    aria-live="polite"
+                    className={`text-[11px] font-mono text-red-700 flex items-center gap-1.5 ${
+                      molarityError ? 'pt-0.5' : 'visually-hidden'
+                    }`}
+                  >
+                    {molarityError && (
+                      <>
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{molarityError}</span>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-2 pt-1">
                   <button
                     type="submit"
-                    disabled={!inputMolarity || parseFloat(inputMolarity) <= 0}
-                    className="flex-1 py-2.5 px-4 bg-neutral-950 hover:bg-neutral-800 text-white rounded-lg font-mono font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg disabled:opacity-40 transition-all hover:scale-[1.01]"
+                    className="flex-1 py-2.5 px-4 bg-neutral-950 hover:bg-neutral-800 text-white rounded-lg font-mono font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-all hover:scale-[1.01]"
                   >
                     <Award className="w-4 h-4 text-amber-400" />
                     <span>Submit & Audit Accuracy</span>
@@ -346,6 +413,7 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
                     <span>Try Another Titration</span>
                   </button>
                   <button
+                    type="button"
                     onClick={onClose}
                     className="py-2 px-4 bg-[#eae5d8] hover:bg-[#dfd9ca] text-neutral-800 rounded-lg font-mono text-xs font-bold border border-[#cdc7b5] transition-colors"
                   >
@@ -355,8 +423,7 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
               </motion.div>
             )}
           </div>
-        </motion.div>
       </div>
-    </AnimatePresence>
+    </ModalDialog>
   );
 };

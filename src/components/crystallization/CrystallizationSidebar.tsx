@@ -21,7 +21,7 @@ export const CrystallizationSidebar: React.FC<CrystallizationSidebarProps> = ({
   const maxCapacityG = calculateMaxSoluteCapacityG(state.solute, state.temperatureC, state.solventVolumeMl);
 
   return (
-    <aside className="w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-4 shrink-0 overflow-y-auto select-none space-y-4 text-neutral-900">
+    <aside className="lab-panel-contain w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-4 shrink-0 overflow-y-auto space-y-4 text-neutral-900">
       {/* 1. Header & Step Segments */}
       <div>
         <div className="text-[11px] font-mono uppercase tracking-wider text-neutral-500 font-bold">

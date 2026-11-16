@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import {
   FileSpreadsheet,
   Download,
@@ -19,6 +18,7 @@ import { TitrationState } from '../types/lab';
 import { UNKNOWN_SAMPLES } from '../services/unknownSamples';
 import { calculateFirstDerivativeSeries, downloadTitrationCsv, generateTitrationCsv } from '../services/dataExport';
 import { audioEngine } from '../services/audioEngine';
+import { ModalDialog } from './ModalDialog';
 
 interface LabNotebookModalProps {
   isOpen: boolean;
@@ -124,15 +124,13 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
   };
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-xs select-none">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
-          className="bg-[#f5f2e9] w-full max-w-4xl max-h-[92vh] rounded-xl border-2 border-neutral-900 shadow-2xl flex flex-col overflow-hidden text-neutral-900"
-        >
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy="lab-notebook-modal-title"
+      className="w-full max-w-4xl"
+    >
+      <div className="bg-[#f5f2e9] w-full max-h-[92dvh] rounded-xl border-2 border-neutral-900 shadow-2xl flex flex-col overflow-hidden text-neutral-900">
           {/* Header */}
           <div className="px-5 py-3.5 border-b border-[#cdc7b5] bg-[#eae5d8] flex items-start justify-between gap-4 shrink-0">
             <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -141,7 +139,7 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
               </div>
               <div className="min-w-0">
                 <div className="flex items-start gap-2 flex-wrap">
-                  <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-neutral-900 min-w-0">
+                  <h2 id="lab-notebook-modal-title" className="text-sm font-mono font-bold uppercase tracking-wider text-neutral-900 min-w-0">
                     LABORATORY NOTEBOOK & TIME-SERIES DATA LEDGER
                   </h2>
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold border border-amber-300 shrink-0">
@@ -178,7 +176,9 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
               </div>
 
               <button
+                type="button"
                 onClick={onClose}
+                aria-label="Close laboratory notebook modal"
                 className="p-1.5 hover:bg-neutral-800/10 rounded-lg text-neutral-600 hover:text-black transition-colors"
                 title="Close Notebook"
               >
@@ -425,6 +425,7 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
               </button>
 
               <button
+                type="button"
                 onClick={handleDownloadCsv}
                 disabled={!hasRecordedData}
                 className="px-4 py-1.5 bg-[#141416] hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded font-mono text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
@@ -434,8 +435,7 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
               </button>
             </div>
           </div>
-        </motion.div>
       </div>
-    </AnimatePresence>
+    </ModalDialog>
   );
 };

@@ -71,7 +71,7 @@ export const DigitalPhMeter: React.FC<DigitalPhMeterProps> = ({
           <div className="text-[10px] font-mono text-neutral-500 uppercase tracking-widest flex items-center gap-1.5">
             <span>ACTIVITY-BASED MODEL pH</span>
             {isStabilizing && (
-              <span className="text-[9px] text-amber-400 font-bold animate-pulse">
+              <span className="text-[9px] text-amber-400 font-bold motion-safe:animate-pulse">
                 [STABILIZING...]
               </span>
             )}

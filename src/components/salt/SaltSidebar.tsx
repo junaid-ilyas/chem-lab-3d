@@ -47,7 +47,7 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
   const isActiveTubeMaskedUnknown = isUnknownMode && activeTubeIndex === 0;
 
   return (
-    <aside className="w-84 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-3.5 shrink-0 overflow-y-auto select-none space-y-3.5 text-neutral-900">
+    <aside className="lab-panel-contain w-84 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-3.5 shrink-0 overflow-y-auto space-y-3.5 text-neutral-900">
       {/* 1. Header & Step Segments */}
       <div>
         <div className="text-[10px] font-mono uppercase tracking-wider text-neutral-600 font-bold">

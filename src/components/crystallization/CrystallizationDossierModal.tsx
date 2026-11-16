@@ -10,6 +10,7 @@ import {
   generateCrystallizationReportTxt,
   downloadTextReport,
 } from '../../services/dataExport';
+import { ModalDialog } from '../ModalDialog';
 
 interface CrystallizationDossierModalProps {
   isOpen: boolean;
@@ -81,14 +82,19 @@ export const CrystallizationDossierModal: React.FC<CrystallizationDossierModalPr
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 select-none animate-fadeIn">
-      <div className="bg-[#fcfaf2] border-2 border-[#141416] rounded-xl shadow-2xl max-w-xl w-full overflow-hidden text-neutral-900 font-mono">
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy="crystallization-dossier-title"
+      className="w-full max-w-xl"
+    >
+      <div className="bg-[#fcfaf2] border-2 border-[#141416] rounded-xl shadow-2xl w-full overflow-hidden text-neutral-900 font-mono">
         {/* Header */}
         <div className="bg-[#141416] text-white p-4 flex items-center justify-between border-b border-neutral-800">
           <div className="flex items-center gap-2">
             <Award className="w-5 h-5 text-amber-400" />
             <div>
-              <h2 className="text-sm font-bold tracking-wider uppercase">
+              <h2 id="crystallization-dossier-title" className="text-sm font-bold tracking-wider uppercase">
                 CERTIFICATE OF ANALYSIS // RECRYSTALLIZATION DOSSIER
               </h2>
               <div className="text-[10px] text-neutral-400">
@@ -97,7 +103,9 @@ export const CrystallizationDossierModal: React.FC<CrystallizationDossierModalPr
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close crystallization dossier modal"
             className="p-1 rounded hover:bg-neutral-800 text-neutral-400 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -207,6 +215,7 @@ export const CrystallizationDossierModal: React.FC<CrystallizationDossierModalPr
           </button>
 
           <button
+            type="button"
             onClick={onClose}
             className="px-4 py-2 bg-[#141416] hover:bg-neutral-800 text-white rounded text-xs font-bold font-mono transition-colors cursor-pointer"
           >
@@ -214,6 +223,6 @@ export const CrystallizationDossierModal: React.FC<CrystallizationDossierModalPr
           </button>
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 };

@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { X, CheckCircle2, AlertTriangle, Sparkles, BookOpen, ShieldCheck, Download } from 'lucide-react';
 import { AIReportData, TitrationState } from '../types/lab';
 import { calculateTitrationPh, getIndicatorColor, INDICATOR_PROFILES } from '../services/chemistryKinetics';
+import { ModalDialog } from './ModalDialog';
 
 interface EvaluationDossierModalProps {
   isOpen: boolean;
@@ -154,15 +154,13 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm select-none">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          transition={{ duration: 0.2 }}
-          className="w-full max-w-2xl bg-[#f5f2e9] technical-border rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-        >
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy="evaluation-dossier-title"
+      className="w-full max-w-2xl"
+    >
+      <div className="w-full bg-[#f5f2e9] technical-border rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-[#cdc7b5] bg-[#eae5d8]">
             <div className="flex items-center gap-2.5">
@@ -170,7 +168,7 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
                 <Sparkles className="w-4 h-4 text-orange-400" />
               </span>
               <div>
-                <h2 className="text-sm font-bold tracking-tight text-neutral-900 uppercase font-mono">
+                <h2 id="evaluation-dossier-title" className="text-sm font-bold tracking-tight text-neutral-900 uppercase font-mono">
                   LABORATORY EVALUATION DOSSIER
                 </h2>
                 <p className="text-xs text-neutral-500 font-mono">
@@ -179,7 +177,9 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
               </div>
             </div>
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Close evaluation dossier modal"
               className="p-1.5 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200/60 rounded-md transition-colors"
             >
               <X className="w-5 h-5" />
@@ -190,7 +190,7 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
           <div className="p-6 overflow-y-auto space-y-5 text-neutral-800">
             {loading ? (
               <div className="py-16 text-center space-y-3">
-                <div className="w-8 h-8 mx-auto border-2 border-neutral-900 border-t-transparent rounded-full animate-spin" />
+                <div className="w-8 h-8 mx-auto border-2 border-neutral-900 border-t-transparent rounded-full motion-safe:animate-spin" />
                 <p className="text-xs font-mono text-neutral-600">
                   AI Lab Instructor analyzing technique, equivalence error, and stoichiometry...
                 </p>
@@ -246,7 +246,7 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
                   </p>
                   {titrationState.usedHalfDropTechnique && (
                     <div className="mt-2.5 flex items-center gap-2 p-2 bg-sky-50 border border-sky-200 rounded text-sky-900 text-[11px] font-mono font-semibold">
-                      <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
+                      <span className="w-2 h-2 rounded-full bg-sky-500 motion-safe:animate-pulse" />
                       <span>COMMENDATION: Micro-drop fractionation (Half-Drop Technique) utilized to reach the stoichiometric inflection without full-drop overshoot.</span>
                     </div>
                   )}
@@ -284,6 +284,7 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
                 Copy Report
               </button>
               <button
+                type="button"
                 onClick={onClose}
                 className="px-4 py-1.5 text-xs font-mono font-medium text-white bg-neutral-900 rounded hover:bg-neutral-800 transition-colors"
               >
@@ -291,8 +292,7 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
               </button>
             </div>
           </div>
-        </motion.div>
       </div>
-    </AnimatePresence>
+    </ModalDialog>
   );
 };

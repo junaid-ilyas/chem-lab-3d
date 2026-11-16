@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { FlowMode, TitrationState } from '../types/lab';
 import { calculateTitrationPh, getIndicatorColor } from '../services/chemistryKinetics';
+import { subscribeCanvasVisibility } from '../services/canvasVisibility';
 import { RotateCcw } from 'lucide-react';
 
 export interface BuretteAnchor {
@@ -998,8 +999,10 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     let lastMeterPh = -999;
 
     // Render Loop
-    let animId: number;
+    let animId = 0;
+    let isLoopActive = !document.hidden;
     const animate = (currentTime: number) => {
+      if (!isLoopActive) return;
       animId = requestAnimationFrame(animate);
       const delta = Math.min((currentTime - lastTime) / 1000, 0.1);
       lastTime = currentTime;
@@ -1325,17 +1328,32 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       renderer.render(scene, camera);
     };
 
-    animId = requestAnimationFrame(animate);
+    if (isLoopActive) {
+      animId = requestAnimationFrame(animate);
+    }
 
-    // Resize Handler
+    const unsubscribeVisibility = subscribeCanvasVisibility(container, (visible) => {
+      if (visible && !isLoopActive) {
+        isLoopActive = true;
+        lastTime = performance.now();
+        animId = requestAnimationFrame(animate);
+      } else if (!visible && isLoopActive) {
+        isLoopActive = false;
+        cancelAnimationFrame(animId);
+      }
+    });
+
+    // Resize Handler (observes container directly so drawer toggles resize canvas immediately)
     const handleResize = () => {
       if (!container) return;
-      const w = container.clientWidth;
-      const h = container.clientHeight;
+      const w = Math.max(1, container.clientWidth);
+      const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(container);
     window.addEventListener('resize', handleResize);
 
     // Direct Click & Drag Stopcock Manipulation
@@ -1456,7 +1474,10 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     domEl.addEventListener('pointerleave', onPointerLeave);
 
     return () => {
+      isLoopActive = false;
+      unsubscribeVisibility();
       cancelAnimationFrame(animId);
+      resizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
       domEl.removeEventListener('pointermove', onPointerMove);
       domEl.removeEventListener('pointerdown', onPointerDown);

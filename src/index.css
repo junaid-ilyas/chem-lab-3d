@@ -32,3 +32,101 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Isolate layout/style/paint recalculations inside telemetry sidebars */
+.lab-panel-contain {
+  contain: layout style paint;
+}
+
+/* Screen-reader-only utility that remains in the accessibility tree */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Native <dialog> top-layer modal presentation with @starting-style & reduced-motion support */
+dialog.chemlab-dialog {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: calc(100vw - 2rem);
+  max-height: 92dvh;
+  overflow: visible;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.chemlab-dialog {
+    transform: translateY(12px) scale(0.96);
+  }
+}
+
+dialog.chemlab-dialog[open] {
+  opacity: 1;
+}
+
+@starting-style {
+  dialog.chemlab-dialog[open] {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.chemlab-dialog[open] {
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    dialog.chemlab-dialog[open] {
+      transform: translateY(12px) scale(0.96);
+    }
+  }
+}
+
+dialog.chemlab-dialog::backdrop {
+  background-color: rgb(0 0 0 / 0);
+  backdrop-filter: blur(4px);
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.chemlab-dialog[open]::backdrop {
+  background-color: rgb(0 0 0 / 0.62);
+}
+
+@starting-style {
+  dialog.chemlab-dialog[open]::backdrop {
+    background-color: rgb(0 0 0 / 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.chemlab-dialog,
+  dialog.chemlab-dialog::backdrop {
+    transition-duration: 0.08s;
+  }
+}
+
+/* Form validation after interaction (:user-invalid + fallback class) */
+.lab-input:is(:user-invalid, .user-invalid-fallback) {
+  border-color: #dc2626 !important;
+  background-color: #fef2f2 !important;
+}
+
+.lab-input:is(:user-valid, .user-valid-fallback) {
+  border-color: #059669;
+}

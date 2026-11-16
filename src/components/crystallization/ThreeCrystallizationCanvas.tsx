@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CrystallizationState, CrystallizationSolute } from '../../types/crystallization';
 import { SOLUTE_PROFILES } from '../../services/crystallizationChemistry';
+import { subscribeCanvasVisibility } from '../../services/canvasVisibility';
 
 export type CrystallizationCameraPreset = 'overview' | 'beaker' | 'buchner' | 'watch_glass';
 
@@ -1071,8 +1072,10 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
       animId = window.setTimeout(poll, 5);
     };
 
+    let isLoopActive = !document.hidden;
+
     const animate = () => {
-      if (isDisposed) return;
+      if (isDisposed || !isLoopActive) return;
 
       const delta = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
@@ -1319,6 +1322,7 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
 
       renderer.render(scene, camera);
 
+      if (!isLoopActive || isDisposed) return;
       if (isSoftwareGl) {
         afterDraw(animate);
       } else {
@@ -1326,7 +1330,21 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
       }
     };
 
-    animId = requestAnimationFrame(animate);
+    if (isLoopActive) {
+      animId = requestAnimationFrame(animate);
+    }
+
+    const unsubscribeVisibility = subscribeCanvasVisibility(container, (visible) => {
+      if (visible && !isLoopActive && !isDisposed) {
+        isLoopActive = true;
+        clock.getDelta();
+        animId = requestAnimationFrame(animate);
+      } else if (!visible && isLoopActive) {
+        isLoopActive = false;
+        cancelAnimationFrame(animId);
+        clearTimeout(animId);
+      }
+    });
 
     const handleResize = () => {
       if (!container || isDisposed) return;
@@ -1343,6 +1361,8 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
 
     return () => {
       isDisposed = true;
+      isLoopActive = false;
+      unsubscribeVisibility();
       window.removeEventListener('resize', handleResize);
       resizeObserver.disconnect();
       cancelAnimationFrame(animId);

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
+import { ModalDialog } from '../ModalDialog';
 import {
   X,
   AlertTriangle,
@@ -142,14 +143,13 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 select-none">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          className="bg-[#ede8dc] border-2 border-[#cdc7b5] rounded-xl shadow-2xl max-w-2xl w-full overflow-hidden flex flex-col max-h-[92vh]"
-        >
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy="unknown-salt-modal-title"
+      className="w-full max-w-2xl"
+    >
+      <div className="bg-[#ede8dc] border-2 border-[#cdc7b5] rounded-xl shadow-2xl w-full overflow-hidden flex flex-col max-h-[92dvh]">
           {/* 1. Modal Header */}
           <div className="bg-[#141416] text-white px-5 py-3.5 flex items-center justify-between border-b border-neutral-800 shrink-0">
             <div className="flex items-center gap-2.5">
@@ -157,7 +157,7 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
                 <Beaker className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-sm font-mono font-bold tracking-wider uppercase text-amber-300">
+                <h2 id="unknown-salt-modal-title" className="text-sm font-mono font-bold tracking-wider uppercase text-amber-300">
                   Qualitative Salt Identification Exam
                 </h2>
                 <p className="text-[10px] font-mono text-neutral-400 uppercase">
@@ -167,7 +167,9 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
             </div>
 
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Close salt identification exam modal"
               className="p-1.5 rounded-md hover:bg-neutral-800 text-neutral-400 hover:text-white transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -478,8 +480,7 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
               </form>
             )}
           </div>
-        </motion.div>
       </div>
-    </AnimatePresence>
+    </ModalDialog>
   );
 };

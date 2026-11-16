@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { MotionConfig } from 'motion/react';
 import confetti from 'canvas-confetti';
 import {
   Volume2,
@@ -1229,7 +1230,8 @@ export default function App() {
   }, []);
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#eae5d8] text-neutral-900 select-none overflow-hidden font-sans">
+    <MotionConfig reducedMotion="user">
+    <div className="flex flex-col h-dvh w-dvw bg-[#eae5d8] text-neutral-900 overflow-hidden font-sans">
       {/* 1. TOP BAR */}
       <header className="h-12 border-b border-[#cdc7b5] px-4 flex items-center justify-between bg-[#eae5d8] shrink-0">
         {/* Brand / Logo */}
@@ -1280,8 +1282,11 @@ export default function App() {
 
             {/* Apparatus Builder Drawer Toggle */}
             <button
+              type="button"
               onClick={() => setIsApparatusBuilder(!isApparatusBuilder)}
               aria-label="Toggle apparatus builder catalog"
+              aria-expanded={isApparatusBuilder}
+              aria-controls="apparatus-catalog-drawer"
               className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold flex items-center gap-1.5 border transition-all ${
                 isApparatusBuilder
                   ? 'bg-neutral-900 text-white border-neutral-900 shadow-sm'
@@ -1580,7 +1585,7 @@ export default function App() {
         </div>
 
         {/* Right Sidebar: Protocol & State Verification Ledger */}
-        <aside className="w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-4 shrink-0 overflow-y-auto select-none space-y-4">
+        <aside className="lab-panel-contain w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-4 shrink-0 overflow-y-auto space-y-4">
           {/* Header & Step Segments */}
           <div>
             <div className="text-[11px] font-mono uppercase tracking-wider text-neutral-500">
@@ -1897,10 +1902,10 @@ export default function App() {
               ) : (
                 <button
                   onClick={handleTouchOffHalfDrop}
-                  className="px-3 py-2 text-xs font-mono font-bold rounded bg-amber-500 hover:bg-amber-400 text-neutral-950 border border-amber-600 transition-all flex items-center gap-1.5 shadow-sm animate-pulse"
+                  className="px-3 py-2 text-xs font-mono font-bold rounded bg-amber-500 hover:bg-amber-400 text-neutral-950 border border-amber-600 transition-all flex items-center gap-1.5 shadow-sm motion-safe:animate-pulse"
                   title="Touch-off suspended droplet against flask wall or rinse down with deionized water"
                 >
-                  <span className="w-2 h-2 rounded-full bg-white animate-ping" />
+                  <span className="w-2 h-2 rounded-full bg-white motion-safe:animate-ping" />
                   Touch-Off Half-Drop
                 </button>
               )}
@@ -2009,5 +2014,6 @@ export default function App() {
         currentEquivalenceVolume={currentEquivalenceVolume}
       />
     </div>
+    </MotionConfig>
   );
 }

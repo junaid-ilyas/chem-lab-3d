@@ -91,11 +91,13 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({
 
   return (
     <motion.aside
+      id="apparatus-catalog-drawer"
+      aria-label="Apparatus equipment catalog"
       initial={{ x: -280, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}
       exit={{ x: -280, opacity: 0 }}
       transition={{ duration: 0.22, ease: 'easeOut' }}
-      className="w-72 bg-[#f5f2e9] technical-border-r border-[#cdc7b5] h-full flex flex-col shrink-0 select-none overflow-y-auto shadow-xl z-20"
+      className="lab-panel-contain w-72 bg-[#f5f2e9] technical-border-r border-[#cdc7b5] h-full flex flex-col shrink-0 overflow-y-auto shadow-xl z-20"
     >
       {/* Header */}
       <div className="px-4 py-3 border-b border-[#cdc7b5] bg-[#eae5d8] shrink-0">
@@ -118,7 +120,8 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({
       {/* Equipment Models List */}
       <div className="p-3 space-y-2.5 flex-1 overflow-y-auto">
         {APPARATUS_MODELS.map((item) => (
-          <div
+          <button
+            type="button"
             key={item.id}
             onClick={() => onSelectItem?.(item)}
             className="w-full text-left p-3 rounded-lg border border-[#cdc7b5] bg-white hover:border-neutral-900 hover:shadow-xs transition-all flex flex-col gap-2 cursor-pointer group"
@@ -216,7 +219,7 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({
             <div className="text-[10px] font-mono text-neutral-600 leading-tight">
               {item.spec}
             </div>
-          </div>
+          </button>
         ))}
       </div>
     </motion.aside>

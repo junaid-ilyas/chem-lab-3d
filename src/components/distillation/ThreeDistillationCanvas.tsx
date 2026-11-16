@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { DistillationState, ReceiverCutId } from '../../types/distillation';
 import { BINARY_MIXTURES } from '../../services/distillationChemistry';
+import { subscribeCanvasVisibility } from '../../services/canvasVisibility';
 
 export type DistillationCameraPreset = 'overview' | 'column' | 'receiver';
 
@@ -1015,6 +1016,7 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
     const clock = new THREE.Clock();
     let frameId = 0;
     let isDisposed = false;
+    let isLoopActive = !document.hidden;
     let currentCowYaw = 0;
     let currentHeadY = COLUMN_BASE_Y + VIGREUX_COL_H;
 
@@ -1043,7 +1045,7 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
     };
 
     const tick = () => {
-      if (isDisposed) return;
+      if (isDisposed || !isLoopActive) return;
 
       const delta = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
@@ -1272,6 +1274,7 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
 
       renderer.render(scene, camera);
 
+      if (!isLoopActive || isDisposed) return;
       if (isSoftwareGl) {
         afterDraw(tick);
       } else {
@@ -1279,14 +1282,34 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       }
     };
 
-    if (isSoftwareGl) {
-      afterDraw(tick);
-    } else {
-      frameId = requestAnimationFrame(tick);
+    if (isLoopActive) {
+      if (isSoftwareGl) {
+        afterDraw(tick);
+      } else {
+        frameId = requestAnimationFrame(tick);
+      }
     }
+
+    const unsubscribeVisibility = subscribeCanvasVisibility(container, (visible) => {
+      if (visible && !isLoopActive && !isDisposed) {
+        isLoopActive = true;
+        clock.getDelta();
+        if (isSoftwareGl) {
+          afterDraw(tick);
+        } else {
+          frameId = requestAnimationFrame(tick);
+        }
+      } else if (!visible && isLoopActive) {
+        isLoopActive = false;
+        cancelAnimationFrame(frameId);
+        window.clearTimeout(frameId);
+      }
+    });
 
     return () => {
       isDisposed = true;
+      isLoopActive = false;
+      unsubscribeVisibility();
       cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       resizeObserver.disconnect();

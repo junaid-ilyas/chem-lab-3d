@@ -226,13 +226,15 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
 
   if (!isExpanded && collapsible) {
     return (
-      <div
+      <button
+        type="button"
         onClick={() => setIsExpanded(true)}
-        className={`rounded-lg border-2 border-neutral-900 bg-[#f5f2e9] shadow-lg pointer-events-auto z-20 flex items-center gap-2 px-2.5 py-1.5 cursor-pointer hover:bg-[#eae5d8] transition-all hover:scale-105 select-none ${className}`}
+        className={`rounded-lg border-2 border-neutral-900 bg-[#f5f2e9] shadow-lg pointer-events-auto z-20 flex items-center gap-2 px-2.5 py-1.5 cursor-pointer hover:bg-[#eae5d8] transition-all motion-safe:hover:scale-105 select-none ${className}`}
         title="Click to expand Titration Curve"
+        aria-label="Expand titration curve"
       >
         <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-neutral-900">
-          <Activity className="w-3.5 h-3.5 text-orange-600 animate-pulse" />
+          <Activity className="w-3.5 h-3.5 text-orange-600 motion-safe:animate-pulse" aria-hidden="true" />
           <span className="text-[11px] tracking-wide text-neutral-700">
             {chartMode === 'standard' ? 'CURVE' : 'dpH/dV'}:
           </span>
@@ -240,18 +242,10 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
             {chartMode === 'standard' ? `pH ${currentPh.toFixed(2)}` : `${instDerivative.toFixed(1)}/mL`}
           </span>
         </div>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsExpanded(true);
-          }}
-          className="p-1 hover:bg-neutral-800/10 rounded text-neutral-700 hover:text-black transition-colors"
-          title="Expand curve"
-          aria-label="Expand curve"
-        >
+        <span className="p-1 rounded text-neutral-700" aria-hidden="true">
           <Maximize2 className="w-3.5 h-3.5" />
-        </button>
-      </div>
+        </span>
+      </button>
     );
   }
 

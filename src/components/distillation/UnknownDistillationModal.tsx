@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   BinaryMixtureId,
   DistillationEvaluationResult,
@@ -16,6 +16,7 @@ import {
 } from '../../services/dataExport';
 import { audioEngine } from '../../services/audioEngine';
 import { Award, CheckCircle2, AlertCircle, X, FlaskConical, FileDown } from 'lucide-react';
+import { ModalDialog } from '../ModalDialog';
 
 interface UnknownDistillationModalProps {
   isOpen: boolean;
@@ -41,13 +42,24 @@ export const UnknownDistillationModal: React.FC<UnknownDistillationModalProps> =
   const [guessedVolatilePct, setGuessedVolatilePct] = useState<string>('50');
   const [evaluation, setEvaluation] = useState<DistillationEvaluationResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [hasBlurredPct, setHasBlurredPct] = useState<boolean>(false);
+  const pctInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
+
+  const validatePct = (raw: string): string | null => {
+    const numericPct = Number(raw);
+    if (!raw.trim() || !Number.isFinite(numericPct) || numericPct < 1 || numericPct > 99) {
+      return 'Error: Enter an estimated volatile mole percentage between 1 and 99%.';
+    }
+    return null;
+  };
 
   const handleSelectTab = (id: UnknownDistillationId) => {
     onSelectSample(id);
     setEvaluation(null);
     setErrorMsg(null);
+    setHasBlurredPct(false);
     audioEngine.playStopcockClick();
   };
 
@@ -56,16 +68,20 @@ export const UnknownDistillationModal: React.FC<UnknownDistillationModalProps> =
     onApplySampleToLab(activeSampleId);
     setEvaluation(null);
     setErrorMsg(null);
+    setHasBlurredPct(false);
     onClose();
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const numericPct = Number(guessedVolatilePct);
-    if (!Number.isFinite(numericPct) || numericPct < 1 || numericPct > 99) {
-      setErrorMsg('Enter an estimated volatile mole percentage between 1 and 99%.');
+    setHasBlurredPct(true);
+    const err = validatePct(guessedVolatilePct);
+    if (err) {
+      setErrorMsg(err);
+      pctInputRef.current?.focus();
       return;
     }
+    const numericPct = Number(guessedVolatilePct);
     setErrorMsg(null);
     const result = evaluateUnknownDistillation(
       activeSampleId,
@@ -97,23 +113,30 @@ export const UnknownDistillationModal: React.FC<UnknownDistillationModalProps> =
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 select-none">
-      <div className="bg-[#f5f2e9] border-2 border-neutral-900 rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy="unknown-distillation-modal-title"
+      className="w-full max-w-2xl"
+    >
+      <div className="bg-[#f5f2e9] border-2 border-neutral-900 rounded-xl shadow-2xl w-full overflow-hidden flex flex-col max-h-[90dvh]">
         {/* Header */}
         <div className="bg-[#141416] text-white px-5 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <FlaskConical className="w-4 h-4 text-amber-400" />
             <div>
-              <h3 className="font-mono font-bold text-sm tracking-wide">
+              <h2 id="unknown-distillation-modal-title" className="font-mono font-bold text-sm tracking-wide">
                 UNKNOWN DISTILLATION PRACTICAL EXAMINATION
-              </h3>
+              </h2>
               <p className="text-[10px] font-mono text-neutral-400">
                 Rubric: Binary Pair ID (40 pts) · Initial Feed mol% (35 pts) · Heart Cut Purity (25 pts)
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close unknown distillation modal"
             className="p-1 rounded hover:bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -158,7 +181,7 @@ export const UnknownDistillationModal: React.FC<UnknownDistillationModalProps> =
           </div>
 
           {/* Submission Form */}
-          <form onSubmit={handleSubmit} className="space-y-3">
+          <form onSubmit={handleSubmit} noValidate className="space-y-3">
             <div>
               <label className="block text-[11px] font-mono font-bold uppercase text-neutral-600 mb-1.5">
                 1. Identify Binary Liquid Pair (40 pts)
@@ -188,18 +211,45 @@ export const UnknownDistillationModal: React.FC<UnknownDistillationModalProps> =
             </div>
 
             <div>
-              <label className="block text-[11px] font-mono font-bold uppercase text-neutral-600 mb-1">
+              <label
+                htmlFor="distillation-mole-pct-input"
+                className="block text-[11px] font-mono font-bold uppercase text-neutral-600 mb-0.5"
+              >
                 2. Estimate Initial Volatile Component Mole % (35 pts)
               </label>
+              <span id="distillation-mole-pct-hint" className="block text-[10px] font-mono text-neutral-500 mb-1.5">
+                Integer or decimal between 1 and 99 mol%
+              </span>
               <div className="flex items-center gap-3">
                 <input
+                  ref={pctInputRef}
+                  id="distillation-mole-pct-input"
                   type="number"
                   min={1}
                   max={99}
                   step={1}
+                  required
                   value={guessedVolatilePct}
-                  onChange={(e) => setGuessedVolatilePct(e.target.value)}
-                  className="w-36 px-3 py-2 rounded border border-neutral-400 bg-white font-mono text-sm font-bold text-neutral-900 tabular-nums"
+                  aria-invalid={errorMsg ? 'true' : 'false'}
+                  aria-describedby={
+                    errorMsg
+                      ? 'distillation-mole-pct-hint distillation-mole-pct-error'
+                      : 'distillation-mole-pct-hint'
+                  }
+                  onBlur={() => {
+                    setHasBlurredPct(true);
+                    setErrorMsg(validatePct(guessedVolatilePct));
+                  }}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setGuessedVolatilePct(next);
+                    if (hasBlurredPct || errorMsg) {
+                      setErrorMsg(validatePct(next));
+                    }
+                  }}
+                  className={`lab-input w-36 px-3 py-2 rounded border border-neutral-400 bg-white font-mono text-sm font-bold text-neutral-900 tabular-nums ${
+                    errorMsg ? 'user-invalid-fallback' : ''
+                  }`}
                 />
                 <span className="text-xs font-mono text-neutral-600">
                   mol% (Current total distilled: {distillationState.totalDistilledMl.toFixed(1)} mL · Heart cut: {distillationState.receivers.heart.volumeMl.toFixed(1)} mL)
@@ -207,11 +257,22 @@ export const UnknownDistillationModal: React.FC<UnknownDistillationModalProps> =
               </div>
             </div>
 
-            {errorMsg && (
-              <div className="text-xs font-mono text-red-700 bg-red-50 border border-red-300 rounded px-3 py-2">
-                {errorMsg}
-              </div>
-            )}
+            <div
+              id="distillation-mole-pct-error"
+              aria-live="polite"
+              className={
+                errorMsg
+                  ? 'text-xs font-mono text-red-700 bg-red-50 border border-red-300 rounded px-3 py-2 flex items-center gap-1.5'
+                  : 'visually-hidden'
+              }
+            >
+              {errorMsg && (
+                <>
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{errorMsg}</span>
+                </>
+              )}
+            </div>
 
             <button
               type="submit"
@@ -259,6 +320,6 @@ export const UnknownDistillationModal: React.FC<UnknownDistillationModalProps> =
           )}
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 };

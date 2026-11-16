@@ -70,7 +70,7 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
                     ? 'bg-emerald-600'
                     : indSuitability.status === 'acceptable'
                     ? 'bg-amber-500'
-                    : 'bg-red-600 animate-pulse'
+                    : 'bg-red-600 motion-safe:animate-pulse'
                 }`}
                 title={`Suitability: ${indSuitability.status}`}
               />
