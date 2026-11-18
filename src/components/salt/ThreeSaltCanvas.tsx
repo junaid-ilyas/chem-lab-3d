@@ -5,6 +5,11 @@ import { SaltAnalysisState, CationType } from '../../types/salt';
 import { FLAME_EMISSIONS } from '../../services/saltChemistry';
 import { audioEngine } from '../../services/audioEngine';
 import { subscribeCanvasVisibility } from '../../services/canvasVisibility';
+import {
+  createRigPlacementAnimator,
+  isSlotLivePreviewed,
+  isSlotSettling,
+} from '../../services/rigPlacementAnimator';
 import { Hand, RotateCcw, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 export type SaltCameraPreset = 'overview' | 'rack' | 'burner';
@@ -956,9 +961,11 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     };
 
     let isLoopActive = !document.hidden;
+    const placementAnimator = createRigPlacementAnimator();
 
     const animate = () => {
       if (isDisposed || !isLoopActive) return;
+      placementAnimator.restore();
 
       const delta = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
@@ -985,7 +992,8 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
 
       const currentState = stateRef.current;
       const activeIds = stagedIdsRef.current;
-      const hasPiece = (id: string) => !activeIds || activeIds.includes(id);
+      const hasPiece = (id: string) =>
+        !activeIds || activeIds.includes(id) || isSlotLivePreviewed(id);
       const hasRack = hasPiece('tube_rack');
       const hasWatchGlass = hasPiece('watch_glass');
       const hasBurner = hasPiece('bunsen_burner');
@@ -996,7 +1004,18 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       watchGlassGroup.visible = hasWatchGlass;
       burnerGroup.visible = hasBurner;
       wandGroup.visible = hasWand;
-      dropperGroup.visible = hasDropper;
+      // The dropper appears while delivering a reagent drop (see 11e) or while
+      // being actively dragged/placed onto the rack in Build Rig mode.
+      const isPreviewingDropper =
+        isSlotLivePreviewed('reagent_dropper') || isSlotSettling('reagent_dropper');
+      if (isPreviewingDropper && !animStateRef.current.isDropping) {
+        const previewTubeX =
+          rackGroup.position.x + (startX + currentState.activeTubeIndex * tubeSpacing);
+        dropperGroup.position.set(previewTubeX, 2.35, 0);
+        fallingDrop.visible = false;
+      }
+      dropperGroup.visible =
+        hasDropper && (animStateRef.current.isDropping || isPreviewingDropper);
       if (!hasBurner) {
         flameLight.intensity = 0;
       }
@@ -1266,7 +1285,7 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       if (animStateRef.current.isDropping) {
         animStateRef.current.dropperProgress += delta * 1.2;
         const dp = animStateRef.current.dropperProgress;
-        dropperGroup.visible = true;
+        dropperGroup.visible = hasDropper;
 
         const targetTubeX =
           rackGroup.position.x +
@@ -1314,7 +1333,19 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         }
       }
 
+      placementAnimator.apply(
+        [
+          { id: 'tube_rack', objects: [rackGroup], anchor: [-1.3, 0.95, 0] },
+          { id: 'watch_glass', objects: [watchGlassGroup], anchor: [0.42, 0.12, 0.55] },
+          { id: 'bunsen_burner', objects: [burnerGroup], anchor: [1.5, 0.65, 0] },
+          { id: 'nichrome_wand', objects: [wandGroup], anchor: [0.42, 0.25, 0.55] },
+          { id: 'reagent_dropper', objects: [dropperGroup], anchor: [-1.3, 2.35, 0] },
+        ],
+        camera,
+        renderer.domElement
+      );
       renderer.render(scene, camera);
+      placementAnimator.restore();
 
       if (!isLoopActive || isDisposed) return;
       if (isSoftwareGl) {

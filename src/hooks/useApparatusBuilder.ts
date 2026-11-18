@@ -28,6 +28,15 @@ export interface ApparatusBuilderController {
   assembleAll: () => void;
   resetRig: () => void;
   clearBlockedReason: () => void;
+  /** Drag-and-drop: piece currently held in hand (null when nothing is being dragged). */
+  draggingId: string | null;
+  /** Drag-and-drop: whether the held piece is hovering over the bench drop zone. */
+  isOverBench: boolean;
+  beginDrag: (itemId: string) => void;
+  setOverBench: (over: boolean) => void;
+  endDrag: () => void;
+  /** Mounts a piece onto the bench (drop handler). Returns true when it was accepted. */
+  placeItem: (itemId: string) => boolean;
 }
 
 export function useApparatusBuilder(experiment: ExperimentType): ApparatusBuilderController {
@@ -138,6 +147,51 @@ export function useApparatusBuilder(experiment: ExperimentType): ApparatusBuilde
 
   const clearBlockedReason = useCallback(() => setBlockedReason(null), []);
 
+  // ---- Drag-and-drop bench placement ----
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [isOverBench, setIsOverBench] = useState(false);
+
+  const beginDrag = useCallback((itemId: string) => {
+    setBlockedReason(null);
+    setDraggingId(itemId);
+    setIsOverBench(false);
+  }, []);
+
+  const setOverBench = useCallback((over: boolean) => {
+    setIsOverBench((prev) => (prev === over ? prev : over));
+  }, []);
+
+  const endDrag = useCallback(() => {
+    setDraggingId(null);
+    setIsOverBench(false);
+  }, []);
+
+  const placeItem = useCallback(
+    (itemId: string): boolean => {
+      if (mode !== 'build_rig') {
+        setBlockedReason('Switch to Build Rig mode above to assemble or unmount pieces.');
+        return false;
+      }
+      if (stagedIds.includes(itemId)) return false;
+      const check = canStageItem(experiment, stagedIds, itemId);
+      if (!check.allowed) {
+        setBlockedReason(check.reason ?? 'Mount prerequisite equipment first.');
+        return false;
+      }
+      setBlockedReason(null);
+      setStagedIds((prev) => (prev.includes(itemId) ? prev : [...prev, itemId]));
+      setLastPlacedId(itemId);
+      audioEngine.playGlassClink();
+      return true;
+    },
+    [experiment, mode, stagedIds]
+  );
+
+  useEffect(() => {
+    setDraggingId(null);
+    setIsOverBench(false);
+  }, [experiment, mode]);
+
   const nextRecommendedSlot = useMemo(
     () => (mode === 'build_rig' ? getNextAssemblyItem(experiment, stagedIds) : null),
     [experiment, mode, stagedIds]
@@ -163,5 +217,11 @@ export function useApparatusBuilder(experiment: ExperimentType): ApparatusBuilde
     assembleAll,
     resetRig,
     clearBlockedReason,
+    draggingId,
+    isOverBench,
+    beginDrag,
+    setOverBench,
+    endDrag,
+    placeItem,
   };
 }

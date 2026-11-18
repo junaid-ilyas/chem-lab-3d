@@ -81,10 +81,6 @@ export const DistillationWorkspace: React.FC<DistillationWorkspaceProps> = ({
               unknownCode={UNKNOWN_DISTILLATIONS[activeUnknownDistId].code}
             />
           </div>
-
-          <div className="absolute bottom-3 left-4 text-[10px] font-mono text-neutral-600 bg-[#eae5d8]/85 px-2 py-1 rounded border border-[#cdc7b5] pointer-events-none">
-            3D Distillation Viewport: Orbit with mouse drag · Click receiver flasks to rotate cow adapter
-          </div>
         </div>
 
         <DistillationSidebar

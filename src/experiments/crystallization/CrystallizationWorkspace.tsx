@@ -79,10 +79,6 @@ export const CrystallizationWorkspace: React.FC<CrystallizationWorkspaceProps> =
               collapsible={true}
             />
           </div>
-
-          <div className="absolute bottom-3 left-4 text-[10px] font-mono text-neutral-600 bg-[#eae5d8]/85 px-2 py-1 rounded border border-[#cdc7b5] pointer-events-none">
-            3D Crystallization Viewport: Heat solute on tripod gauze · Cool on bench or ice bath · Filter &amp; weigh on watch glass
-          </div>
         </div>
 
         <CrystallizationSidebar

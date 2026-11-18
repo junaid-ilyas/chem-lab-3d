@@ -5,6 +5,10 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { DistillationState, ReceiverCutId } from '../../types/distillation';
 import { BINARY_MIXTURES } from '../../services/distillationChemistry';
 import { subscribeCanvasVisibility } from '../../services/canvasVisibility';
+import {
+  createRigPlacementAnimator,
+  isSlotLivePreviewed,
+} from '../../services/rigPlacementAnimator';
 
 export type DistillationCameraPreset = 'overview' | 'column' | 'receiver';
 
@@ -1055,8 +1059,10 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       frameId = window.setTimeout(poll, 5);
     };
 
+    const placementAnimator = createRigPlacementAnimator({ dropHeight: 0.35 });
     const tick = () => {
       if (isDisposed || !isLoopActive) return;
+      placementAnimator.restore();
 
       const delta = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
@@ -1083,7 +1089,8 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
 
       // Phase 3: Synchronize 3D apparatus rig visibility
       const activeIds = stagedIdsRef.current;
-      const hasPiece = (id: string) => !activeIds || activeIds.includes(id);
+      const hasPiece = (id: string) =>
+        !activeIds || activeIds.includes(id) || isSlotLivePreviewed(id);
       const hasMantle = hasPiece('heating_mantle');
       const hasFlask = hasMantle && hasPiece('boiling_flask');
       const hasColumn = hasFlask && hasPiece('column_assembly');
@@ -1318,7 +1325,63 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
         });
       }
 
+      placementAnimator.apply(
+        [
+          { id: 'heating_mantle', objects: [mantleGrp], anchor: [POT_X, 0.35, 0] },
+          {
+            id: 'boiling_flask',
+            objects: [
+              potGlassGroup,
+              potJoint,
+              potKeck,
+              potLiquidMesh,
+              potMeniscusMesh,
+              leftClampGroup,
+              chipsMesh,
+            ],
+            anchor: [POT_X, 0.82, 0],
+          },
+          {
+            id: 'column_assembly',
+            objects: [simpleColumnGroup, vigreuxColumnGroup],
+            anchor: [POT_X, 1.65, 0],
+          },
+          {
+            id: 'still_head_thermometer',
+            objects: [stillHeadGroup],
+            anchor: [POT_X, currentHeadY + 0.15, 0],
+          },
+          {
+            id: 'liebig_condenser',
+            objects: [
+              condenserGroup,
+              rightClampBoss,
+              rightClampArm,
+              rightClampHolder,
+              manifoldGrp,
+              hoseInMesh,
+              hoseOutMesh,
+            ],
+            anchor: [_vMid.x, _vMid.y, _vMid.z],
+          },
+          {
+            id: 'receiver_manifold',
+            objects: [
+              elbowCollar,
+              elbowKeck,
+              elbowGlassGroup,
+              receiverPad,
+              cowSpoutPivot,
+              ...receiverGroups,
+            ],
+            anchor: [1.32, 0.52, 0],
+          },
+        ],
+        camera,
+        renderer.domElement
+      );
       renderer.render(scene, camera);
+      placementAnimator.restore();
 
       if (!isLoopActive || isDisposed) return;
       if (isSoftwareGl) {

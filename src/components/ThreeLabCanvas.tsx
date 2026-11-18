@@ -5,6 +5,10 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { FlowMode, TitrationState } from '../types/lab';
 import { calculateTitrationPh, getIndicatorColor } from '../services/chemistryKinetics';
 import { subscribeCanvasVisibility } from '../services/canvasVisibility';
+import {
+  createRigPlacementAnimator,
+  isSlotLivePreviewed,
+} from '../services/rigPlacementAnimator';
 import { RotateCcw } from 'lucide-react';
 
 export interface BuretteAnchor {
@@ -1006,9 +1010,11 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     // Render Loop
     let animId = 0;
     let isLoopActive = !document.hidden;
+    const placementAnimator = createRigPlacementAnimator({ dropHeight: 0.7 });
     const animate = (currentTime: number) => {
       if (!isLoopActive) return;
       animId = requestAnimationFrame(animate);
+      placementAnimator.restore();
       const delta = Math.min((currentTime - lastTime) / 1000, 0.1);
       lastTime = currentTime;
 
@@ -1017,7 +1023,8 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
 
       // Phase 3: Synchronize 3D apparatus group visibility when in Build Rig mode
       const activeIds = stagedIdsRef.current;
-      const hasPiece = (id: string) => !activeIds || activeIds.includes(id);
+      const hasPiece = (id: string) =>
+        !activeIds || activeIds.includes(id) || isSlotLivePreviewed(id);
       const hasStand = hasPiece('retort_stand');
       const hasClamp = hasStand && hasPiece('burette_clamp');
       const hasBurette = hasClamp && hasPiece('burette');
@@ -1349,7 +1356,24 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
         }
       }
 
+      placementAnimator.apply(
+        [
+          { id: 'retort_stand', objects: [standGroup], anchor: [-2.25, 2.2, 0] },
+          {
+            id: 'burette_clamp',
+            objects: [bossHeadGroup, armMesh, clampJawsGroup],
+            anchor: [-1.4, 4.4, 0],
+          },
+          { id: 'burette', objects: [buretteGroup], anchor: [-0.55, 3.85, 0] },
+          { id: 'erlenmeyer', objects: [flaskGroup], anchor: [-0.55, 1.05, 0] },
+          { id: 'ph_electrode', objects: [electrodeGroup], anchor: [-1.15, 1.65, 0] },
+          { id: 'ph_meter', objects: [meterGroup], anchor: [1.05, 0.85, 0.12] },
+        ],
+        camera,
+        renderer.domElement
+      );
       renderer.render(scene, camera);
+      placementAnimator.restore();
     };
 
     if (isLoopActive) {

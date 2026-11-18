@@ -1,6 +1,7 @@
 import React from 'react';
 import { Layers, Sparkles, Wrench } from 'lucide-react';
 import { ApparatusBuilderController } from '../hooks/useApparatusBuilder';
+import { BenchDropZone } from './BenchDropZone';
 
 interface RigStatusBannerProps {
   builder: ApparatusBuilderController;
@@ -14,10 +15,12 @@ export const RigStatusBanner: React.FC<RigStatusBannerProps> = ({ builder, onOpe
   const totalCount = builder.slots.length;
 
   return (
+    <>
+    <BenchDropZone builder={builder} />
     <div
       role="status"
       aria-live="polite"
-      className="absolute bottom-10 left-4 z-20 pointer-events-auto max-w-[calc(100%-2rem)]"
+      className="absolute bottom-3 left-4 z-20 pointer-events-auto max-w-[calc(100%-2rem)]"
     >
       <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg border border-[#cdc7b5] bg-[#f5f2e9]/95 shadow-sm text-[11px] font-mono text-[#141416]">
         <Wrench className="w-3.5 h-3.5 text-[#d94813] shrink-0" />
@@ -57,5 +60,6 @@ export const RigStatusBanner: React.FC<RigStatusBannerProps> = ({ builder, onOpe
         </button>
       </div>
     </div>
+    </>
   );
 };

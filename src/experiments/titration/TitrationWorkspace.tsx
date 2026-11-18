@@ -98,10 +98,6 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
               unknownSampleName={UNKNOWN_SAMPLES[activeUnknownId].name}
             />
           </div>
-
-          <div className="absolute bottom-3 left-4 text-[10px] font-mono text-neutral-500 bg-[#eae5d8]/85 px-2 py-1 rounded border border-[#cdc7b5] pointer-events-none">
-            3D Viewport: Orbit with mouse drag · Pinch / Scroll to zoom
-          </div>
         </div>
 
         {/* Right Sidebar: Protocol & State Verification Ledger */}

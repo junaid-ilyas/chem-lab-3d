@@ -4,6 +4,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CrystallizationState, CrystallizationSolute } from '../../types/crystallization';
 import { SOLUTE_PROFILES } from '../../services/crystallizationChemistry';
 import { subscribeCanvasVisibility } from '../../services/canvasVisibility';
+import {
+  createRigPlacementAnimator,
+  isSlotLivePreviewed,
+  isSlotSettling,
+} from '../../services/rigPlacementAnimator';
 
 export type CrystallizationCameraPreset = 'overview' | 'beaker' | 'buchner' | 'watch_glass';
 
@@ -1078,9 +1083,11 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
     };
 
     let isLoopActive = !document.hidden;
+    const placementAnimator = createRigPlacementAnimator();
 
     const animate = () => {
       if (isDisposed || !isLoopActive) return;
+      placementAnimator.restore();
 
       const delta = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
@@ -1109,7 +1116,8 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
 
       // Phase 3: Synchronize 3D apparatus piece visibility
       const activeIds = stagedIdsRef.current;
-      const hasPiece = (id: string) => !activeIds || activeIds.includes(id);
+      const hasPiece = (id: string) =>
+        !activeIds || activeIds.includes(id) || isSlotLivePreviewed(id);
       const hasBurner = hasPiece('bunsen_burner');
       const hasTripod = hasBurner && hasPiece('tripod_gauze');
       const hasBeaker = hasTripod && hasPiece('dissolution_beaker');
@@ -1203,7 +1211,14 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
       const slideX = THREE.MathUtils.lerp(heatingStationX, -2.25, slideOffset);
       tripodGroup.position.x = slideX;
       burnerGroup.position.x = slideX;
-      iceBathGroup.visible = cur.isIceBathMounted && hasIceBath;
+      const isPreviewingIceBath =
+        isSlotLivePreviewed('ice_bath') || isSlotSettling('ice_bath');
+      iceBathGroup.position.set(
+        cur.isIceBathMounted ? heatingStationX : -2.25,
+        0.0,
+        cur.isIceBathMounted ? 0.0 : 0.48
+      );
+      iceBathGroup.visible = hasIceBath && (cur.isIceBathMounted || isPreviewingIceBath);
       beakerGroup.position.set(
         heatingStationX,
         cur.isIceBathMounted ? 0.38 : beakerRestY,
@@ -1341,7 +1356,32 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
         }
       }
 
+      placementAnimator.apply(
+        [
+          { id: 'bunsen_burner', objects: [burnerGroup], anchor: [slideX, 0.45, 0] },
+          { id: 'tripod_gauze', objects: [tripodGroup], anchor: [slideX, 0.65, 0] },
+          {
+            id: 'dissolution_beaker',
+            objects: [beakerGroup],
+            anchor: [heatingStationX, 1.45, 0],
+          },
+          {
+            id: 'ice_bath',
+            objects: [iceBathGroup],
+            anchor: [
+              cur.isIceBathMounted ? heatingStationX : -2.25,
+              0.22,
+              cur.isIceBathMounted ? 0.0 : 0.48,
+            ],
+          },
+          { id: 'buchner_funnel', objects: [buchnerGroup], anchor: [buchnerStationX, 0.85, 0] },
+          { id: 'analytical_balance', objects: [balanceGroup], anchor: [0.26, 0.25, 0.84] },
+        ],
+        camera,
+        renderer.domElement
+      );
       renderer.render(scene, camera);
+      placementAnimator.restore();
 
       if (!isLoopActive || isDisposed) return;
       if (isSoftwareGl) {

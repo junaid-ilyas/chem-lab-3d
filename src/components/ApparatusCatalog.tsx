@@ -1,113 +1,150 @@
-import React from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
-import { AlertTriangle, CheckCircle2, Layers, Lock, RotateCcw, Sparkles } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  GripVertical,
+  Hand,
+  Layers,
+  Lock,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
 import { ApparatusBuilderController } from '../hooks/useApparatusBuilder';
 import { ApparatusSlot, canStageItem } from '../services/apparatusRig';
+import { audioEngine } from '../services/audioEngine';
+import {
+  clearLiveApparatusDrag,
+  setLiveApparatusDrag,
+} from '../services/rigPlacementAnimator';
+import { ApparatusModelPreview } from './ApparatusModelPreview';
 
 interface ApparatusCatalogProps {
   isOpen: boolean;
   builder: ApparatusBuilderController;
 }
 
-function SlotGlyph({ id }: { id: string }) {
-  switch (id) {
-    case 'retort_stand':
-      return (
-        <svg className="w-10 h-10 stroke-neutral-900 fill-none" viewBox="0 0 48 48" strokeWidth="2">
-          <line x1="8" y1="42" x2="40" y2="42" strokeWidth="4" />
-          <line x1="16" y1="42" x2="16" y2="6" strokeWidth="2.5" />
-        </svg>
-      );
-    case 'burette_clamp':
-      return (
-        <svg className="w-10 h-10 stroke-neutral-900 fill-none" viewBox="0 0 48 48" strokeWidth="2">
-          <line x1="12" y1="24" x2="32" y2="24" strokeWidth="2.5" />
-          <rect x="8" y="19" width="7" height="10" rx="1" fill="#262626" />
-          <path d="M 32 18 C 38 18 38 30 32 30" stroke="#b91c1c" strokeWidth="2.4" />
-        </svg>
-      );
-    case 'burette':
-      return (
-        <svg className="w-10 h-10 stroke-neutral-900 fill-none" viewBox="0 0 48 48" strokeWidth="2">
-          <rect x="21" y="4" width="6" height="30" rx="1" />
-          <line x1="22" y1="9" x2="26" y2="9" />
-          <line x1="22" y1="14" x2="26" y2="14" />
-          <line x1="22" y1="19" x2="26" y2="19" />
-          <circle cx="24" cy="37" r="3" fill="#ea580c" />
-          <line x1="24" y1="40" x2="24" y2="46" />
-        </svg>
-      );
-    case 'erlenmeyer':
-    case 'boiling_flask':
-      return (
-        <svg className="w-10 h-10 stroke-neutral-900 fill-none" viewBox="0 0 48 48" strokeWidth="2">
-          <path d="M 21 6 L 27 6 L 27 14 L 38 38 L 10 38 L 21 14 Z" />
-          <line x1="19" y1="6" x2="29" y2="6" strokeWidth="3" />
-          <path d="M 14 34 L 34 34" stroke="#ea580c" strokeWidth="2" strokeDasharray="2 2" />
-        </svg>
-      );
-    case 'ph_electrode':
-      return (
-        <svg className="w-10 h-10 stroke-neutral-900 fill-none" viewBox="0 0 48 48" strokeWidth="2">
-          <rect x="22" y="6" width="4" height="28" rx="1" fill="#1e293b" />
-          <circle cx="24" cy="38" r="4" fill="#38bdf8" />
-          <path d="M 24 6 Q 32 2 38 8" strokeWidth="2" />
-        </svg>
-      );
-    case 'ph_meter':
-      return (
-        <svg className="w-10 h-10 stroke-neutral-900 fill-none" viewBox="0 0 48 48" strokeWidth="2">
-          <rect x="10" y="8" width="28" height="32" rx="2" fill="#e2ded4" />
-          <rect x="14" y="12" width="20" height="16" rx="1" fill="#edf3eb" stroke="#1e293b" />
-          <circle cx="18" cy="34" r="2" fill="#0f172a" />
-          <circle cx="24" cy="34" r="2" fill="#0f172a" />
-          <circle cx="30" cy="34" r="2" fill="#0f172a" />
-        </svg>
-      );
-    case 'liebig_condenser':
-      return (
-        <svg className="w-10 h-10 stroke-neutral-900 fill-none" viewBox="0 0 48 48" strokeWidth="2">
-          <rect x="10" y="20" width="28" height="8" rx="1" transform="rotate(-30 24 24)" />
-          <line x1="4" y1="24" x2="44" y2="24" transform="rotate(-30 24 24)" strokeWidth="1.5" />
-        </svg>
-      );
-    case 'bunsen_burner':
-    case 'heating_mantle':
-      return (
-        <svg className="w-10 h-10 stroke-neutral-900 fill-none" viewBox="0 0 48 48" strokeWidth="2">
-          <rect x="14" y="38" width="20" height="4" fill="#262626" />
-          <line x1="24" y1="38" x2="24" y2="18" strokeWidth="4" />
-          <path d="M 24 16 Q 28 8 24 4 Q 20 8 24 16" fill="#38bdf8" stroke="#0284c7" />
-        </svg>
-      );
-    case 'tube_rack':
-      return (
-        <svg className="w-10 h-10 stroke-neutral-900 fill-none" viewBox="0 0 48 48" strokeWidth="2">
-          <rect x="8" y="34" width="32" height="5" rx="1" fill="#d6c6a8" />
-          <rect x="12" y="10" width="5" height="24" rx="2.5" />
-          <rect x="21.5" y="10" width="5" height="24" rx="2.5" />
-          <rect x="31" y="10" width="5" height="24" rx="2.5" />
-        </svg>
-      );
-    case 'buchner_funnel':
-    case 'receiver_manifold':
-      return (
-        <svg className="w-10 h-10 stroke-neutral-900 fill-none" viewBox="0 0 48 48" strokeWidth="2">
-          <polygon points="14,10 34,10 28,22 20,22" fill="#f5f5f4" />
-          <path d="M 20 22 L 28 22 L 34 40 L 14 40 Z" />
-        </svg>
-      );
-    default:
-      return (
-        <svg className="w-10 h-10 stroke-neutral-900 fill-none" viewBox="0 0 48 48" strokeWidth="2">
-          <rect x="12" y="12" width="24" height="26" rx="2" fill="#e0f2fe" />
-          <line x1="10" y1="12" x2="38" y2="12" strokeWidth="2.5" />
-        </svg>
-      );
-  }
+/** Pixels the pointer must travel before a press turns into a drag (keeps taps as clicks). */
+const DRAG_THRESHOLD_PX = 6;
+/** Dimensions of the free-floating equipment model held in hand. */
+const GHOST_SIZE = 124;
+const GHOST_GRAB_X = GHOST_SIZE / 2;
+const GHOST_GRAB_Y = GHOST_SIZE / 2;
+export const BENCH_DROPZONE_ATTR = 'data-bench-dropzone';
+
+interface DragSession {
+  item: ApparatusSlot;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  tilt: number;
+  originRect: DOMRect;
+  active: boolean;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function isPointOverBench(x: number, y: number): boolean {
+  const el = document.elementFromPoint(x, y);
+  return !!el?.closest(`[${BENCH_DROPZONE_ATTR}]`);
+}
+
+function ghostTransform(x: number, y: number, tilt: number, extra = ''): string {
+  return `translate3d(${x - GHOST_GRAB_X}px, ${y - GHOST_GRAB_Y}px, 0) rotate(${tilt}deg) ${extra}`.trim();
 }
 
 export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, builder }) => {
+  const dragRef = useRef<DragSession | null>(null);
+  const suppressClickRef = useRef(false);
+  const ghostRef = useRef<HTMLDivElement>(null);
+  const [ghostItem, setGhostItem] = useState<ApparatusSlot | null>(null);
+  const [isSettling, setIsSettling] = useState(false);
+  const { endDrag } = builder;
+
+  // Position the held equipment model under the pointer the moment it mounts.
+  useLayoutEffect(() => {
+    const d = dragRef.current;
+    if (ghostItem && d && ghostRef.current) {
+      ghostRef.current.style.transform = ghostTransform(d.x, d.y, d.tilt, 'scale(1.06)');
+    }
+  }, [ghostItem]);
+
+  const finishGhost = useCallback(
+    (outcome: 'placed' | 'returned') => {
+      const el = ghostRef.current;
+      const d = dragRef.current;
+      dragRef.current = null;
+      document.body.style.removeProperty('cursor');
+      clearLiveApparatusDrag();
+      endDrag();
+
+      if (!el || !d) {
+        setGhostItem(null);
+        return;
+      }
+
+      // When placed onto the 3D bench, the real 3D model is already visible in the scene,
+      // so we can dismiss the 2D held model immediately without double-rendering.
+      if (outcome === 'placed') {
+        setGhostItem(null);
+        setIsSettling(false);
+        return;
+      }
+
+      setIsSettling(true);
+      const reduce = prefersReducedMotion();
+      const from = el.style.transform;
+      const to = `translate3d(${d.originRect.left + (d.originRect.width - GHOST_SIZE) / 2}px, ${
+        d.originRect.top + (d.originRect.height - GHOST_SIZE) / 2
+      }px, 0) rotate(0deg) scale(0.72)`;
+      const anim = el.animate(
+        [
+          { transform: from, opacity: 1 },
+          { transform: to, opacity: 0.25 },
+        ],
+        {
+          duration: reduce ? 1 : 260,
+          easing: 'cubic-bezier(.2,.8,.2,1)',
+          fill: 'forwards',
+        }
+      );
+      anim.onfinish = () => {
+        setGhostItem(null);
+        setIsSettling(false);
+      };
+    },
+    [endDrag]
+  );
+
+  // Escape cancels a drag; closing the drawer mid-drag cleans up.
+  useEffect(() => {
+    if (!ghostItem) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && dragRef.current?.active) finishGhost('returned');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [ghostItem, finishGhost]);
+
+  useEffect(
+    () => () => {
+      if (dragRef.current?.active) {
+        document.body.style.removeProperty('cursor');
+        clearLiveApparatusDrag();
+        endDrag();
+      }
+    },
+    [endDrag]
+  );
+
   if (!isOpen) return null;
 
   const stagedSet = new Set(builder.stagedIds);
@@ -115,25 +152,140 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, buil
   const stagedCount = builder.stagedIds.length;
   const isBuildRig = builder.mode === 'build_rig';
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>, item: ApparatusSlot) => {
+    if (!isBuildRig || stagedSet.has(item.id) || isSettling) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    suppressClickRef.current = false;
+    dragRef.current = {
+      item,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      tilt: 0,
+      originRect: e.currentTarget.getBoundingClientRect(),
+      active: false,
+    };
+    try {
+      // Keep receiving moves even when the pointer leaves the drawer for the 3D bench.
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* unsupported pointer */
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+
+    const check = canStageItem(builder.experiment, builder.stagedIds, d.item.id);
+
+    if (!d.active) {
+      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < DRAG_THRESHOLD_PX) return;
+      d.active = true;
+      suppressClickRef.current = true;
+      document.body.style.cursor = 'grabbing';
+      d.x = e.clientX;
+      d.y = e.clientY;
+      const overBench = isPointOverBench(d.x, d.y);
+      setGhostItem(d.item);
+      builder.beginDrag(d.item.id);
+      builder.setOverBench(overBench);
+      setLiveApparatusDrag({
+        slotId: d.item.id,
+        allowed: check.allowed,
+        overBench,
+        clientX: d.x,
+        clientY: d.y,
+      });
+      audioEngine.playStopcockClick();
+      return;
+    }
+
+    // Glassware sways slightly in the direction of travel, then settles upright.
+    const dx = e.clientX - d.x;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    if (!prefersReducedMotion()) {
+      const targetTilt = Math.max(-14, Math.min(14, dx * 1.05));
+      d.tilt = d.tilt * 0.75 + targetTilt * 0.25;
+    }
+    if (ghostRef.current) {
+      ghostRef.current.style.transform = ghostTransform(d.x, d.y, d.tilt, 'scale(1.06)');
+    }
+    const overBench = isPointOverBench(d.x, d.y);
+    builder.setOverBench(overBench);
+    setLiveApparatusDrag({
+      slotId: d.item.id,
+      allowed: check.allowed,
+      overBench,
+      clientX: d.x,
+      clientY: d.y,
+    });
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    if (!d.active) {
+      dragRef.current = null; // plain tap -> onClick handles it
+      return;
+    }
+    const overBench = isPointOverBench(e.clientX, e.clientY);
+    const placed = overBench && builder.placeItem(d.item.id);
+    if (!overBench) {
+      builder.clearBlockedReason();
+    }
+    finishGhost(placed ? 'placed' : 'returned');
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    if (d.active) finishGhost('returned');
+    else dragRef.current = null;
+  };
+
   const renderSlotCard = (item: ApparatusSlot) => {
     const isStaged = stagedSet.has(item.id);
     const isNext = builder.nextRecommendedSlot?.id === item.id;
     const stageCheck = canStageItem(builder.experiment, builder.stagedIds, item.id);
     const isLocked = isBuildRig && !isStaged && !stageCheck.allowed;
+    const isDraggable = isBuildRig && !isStaged;
+    const isLifted = builder.draggingId === item.id || (isSettling && ghostItem?.id === item.id);
 
     return (
       <button
         type="button"
         key={item.id}
-        onClick={() => builder.toggleItem(item.id)}
-        className={`w-full text-left p-3 rounded-lg border transition-all flex flex-col gap-2 cursor-pointer group ${
-          isNext
-            ? 'border-[#d94813] bg-white shadow-xs ring-1 ring-[#d94813]/25'
-            : isStaged
-              ? 'border-[#cdc7b5] bg-white hover:border-neutral-900'
-              : isLocked
-                ? 'border-[#ddd7c7] bg-[#ede7d8]/75 opacity-85 hover:border-amber-600'
-                : 'border-[#cdc7b5] bg-[#f8f6f0] hover:border-neutral-900'
+        onClick={() => {
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
+          builder.toggleItem(item.id);
+        }}
+        onPointerDown={(e) => handlePointerDown(e, item)}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onDragStart={(e) => e.preventDefault()}
+        aria-roledescription={isDraggable ? 'draggable apparatus' : undefined}
+        title={isDraggable ? 'Grab and drag equipment model onto the 3D bench (or click)' : undefined}
+        style={isDraggable ? { touchAction: 'pan-y' } : undefined}
+        className={`w-full text-left p-3 rounded-lg border transition-all flex flex-col gap-2 group select-none ${
+          isDraggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+        } ${
+          isLifted
+            ? 'border-dashed border-neutral-400 bg-[#ede7d8]/55 opacity-45 scale-[0.98]'
+            : isNext
+              ? 'border-[#d94813] bg-white shadow-xs ring-1 ring-[#d94813]/25'
+              : isStaged
+                ? 'border-[#cdc7b5] bg-white hover:border-neutral-900'
+                : isLocked
+                  ? 'border-[#ddd7c7] bg-[#ede7d8]/75 opacity-85 hover:border-amber-600'
+                  : 'border-[#cdc7b5] bg-[#f8f6f0] hover:border-neutral-900'
         }`}
       >
         <div className="flex items-start justify-between gap-1.5">
@@ -159,14 +311,19 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, buil
               <span>Locked</span>
             </span>
           ) : (
-            <span className="text-[9px] font-mono font-semibold text-neutral-700 bg-[#ede7d8] px-1.5 py-0.5 rounded shrink-0 border border-[#cdc7b5]">
-              Mount
+            <span className="flex items-center gap-0.5 text-[9px] font-mono font-semibold text-neutral-700 bg-[#ede7d8] px-1.5 py-0.5 rounded shrink-0 border border-[#cdc7b5]">
+              <GripVertical className="w-2.5 h-2.5" />
+              <span>Grab</span>
             </span>
           )}
         </div>
 
-        <div className="w-full h-14 bg-[#f8f6f0] rounded border border-[#e5dfce] flex items-center justify-center text-neutral-800 group-hover:scale-102 transition-transform">
-          <SlotGlyph id={item.id} />
+        <div
+          className={`w-full h-20 bg-[#f8f6f0] rounded border border-[#e5dfce] flex items-center justify-center text-neutral-800 transition-transform ${
+            isLifted ? 'opacity-20 scale-90' : 'group-hover:scale-105'
+          }`}
+        >
+          <ApparatusModelPreview id={item.id} size="card" />
         </div>
 
         <div className="text-[10px] font-mono text-neutral-600 leading-tight">{item.spec}</div>
@@ -256,6 +413,13 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, buil
             </button>
           </div>
         )}
+
+        {isBuildRig && (
+          <p className="flex items-center gap-1.5 text-[10px] font-mono text-neutral-600 leading-tight">
+            <Hand className="w-3 h-3 shrink-0 text-[#d94813]" />
+            <span>Grab an equipment model and drag it onto the 3D rig (or tap).</span>
+          </p>
+        )}
       </div>
 
       {/* Prerequisite / Blocked Feedback */}
@@ -274,6 +438,45 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, buil
       <div className="p-3 space-y-2.5 flex-1 overflow-y-auto">
         {builder.slots.map(renderSlotCard)}
       </div>
+
+      {ghostItem &&
+        createPortal(
+          (() => {
+            const check = canStageItem(builder.experiment, builder.stagedIds, ghostItem.id);
+            const over = builder.isOverBench && !isSettling;
+            // When over the 3D bench and prerequisites are satisfied, the real 3D Three.js model
+            // takes over directly under the cursor inside the WebGL scene.
+            const handedOffTo3DScene = over && check.allowed;
+
+            return (
+              <div
+                ref={ghostRef}
+                aria-hidden="true"
+                style={{ width: GHOST_SIZE, height: GHOST_SIZE, willChange: 'transform' }}
+                className="fixed left-0 top-0 z-[1000] pointer-events-none select-none flex flex-col items-center justify-center"
+              >
+                <div
+                  style={{
+                    filter:
+                      'drop-shadow(0 18px 20px rgba(20, 20, 22, 0.38)) drop-shadow(0 4px 6px rgba(20, 20, 22, 0.22))',
+                  }}
+                  className={`transition-all duration-150 flex flex-col items-center ${
+                    handedOffTo3DScene ? 'opacity-0 scale-75' : 'opacity-100 scale-100'
+                  }`}
+                >
+                  <ApparatusModelPreview id={ghostItem.id} size="held" />
+
+                  {!check.allowed && (
+                    <span className="-mt-1 px-2 py-0.5 rounded-full bg-amber-950/90 text-amber-100 border border-amber-400/70 text-[9px] font-mono font-bold whitespace-nowrap shadow-md">
+                      Needs {check.missingNames[0] ?? 'prerequisite'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })(),
+          document.body
+        )}
     </motion.aside>
   );
 };
