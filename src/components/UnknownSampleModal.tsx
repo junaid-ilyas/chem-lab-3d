@@ -106,7 +106,7 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       ariaLabelledBy="unknown-sample-modal-title"
-      className="w-full max-w-xl"
+      className="w-[calc(100vw-2rem)] max-w-xl"
     >
       <div
         className="w-full bg-[#f5f2e9] border-[2.5px] border-neutral-900 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"

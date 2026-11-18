@@ -10,6 +10,7 @@ export type DistillationCameraPreset = 'overview' | 'column' | 'receiver';
 
 interface ThreeDistillationCanvasProps {
   state: DistillationState;
+  stagedIds?: string[];
   onSelectReceiver: (cut: ReceiverCutId) => void;
   onReceiverAnchorUpdate?: (anchor: { x: number; y: number; visible: boolean }) => void;
 }
@@ -30,12 +31,16 @@ const BOILING_CHIP_COUNT = 12;
 
 export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = ({
   state,
+  stagedIds,
   onSelectReceiver,
   onReceiverAnchorUpdate,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<DistillationState>(state);
   stateRef.current = state;
+
+  const stagedIdsRef = useRef<string[] | undefined>(stagedIds);
+  stagedIdsRef.current = stagedIds;
 
   const onSelectReceiverRef = useRef(onSelectReceiver);
   onSelectReceiverRef.current = onSelectReceiver;
@@ -430,11 +435,13 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       parent.add(front);
     };
 
+    const potGlassGroup = new THREE.Group();
     const bulbGeo = new THREE.SphereGeometry(0.35, 32, 24);
-    addGlassPair(bulbGeo, scene, [POT_X, POT_Y, 0]);
+    addGlassPair(bulbGeo, potGlassGroup, [POT_X, POT_Y, 0]);
 
     const neckGeo = new THREE.CylinderGeometry(0.082, 0.088, 0.32, 24, 1, true);
-    addGlassPair(neckGeo, scene, [POT_X, POT_Y + 0.46, 0]);
+    addGlassPair(neckGeo, potGlassGroup, [POT_X, POT_Y + 0.46, 0]);
+    scene.add(potGlassGroup);
 
     // Ground glass joint + Keck clip at pot-to-column junction
     const potJoint = new THREE.Mesh(
@@ -838,7 +845,9 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       new THREE.Vector3(COW_HUB_X, 0.99, 0),
       new THREE.Vector3(COW_HUB_X, COW_HUB_Y, 0),
     ]);
-    addGlassPair(new THREE.TubeGeometry(elbowCurve, 18, 0.036, 12, false), scene, [0, 0, 0]);
+    const elbowGlassGroup = new THREE.Group();
+    addGlassPair(new THREE.TubeGeometry(elbowCurve, 18, 0.036, 12, false), elbowGlassGroup, [0, 0, 0]);
+    scene.add(elbowGlassGroup);
 
     // Circular rubber receiver tray centered at (COW_HUB_X + 0.38, 0.005, 0)
     const receiverPad = new THREE.Mesh(
@@ -907,6 +916,7 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
     scene.add(cowSpoutPivot);
 
     // Build 3 Erlenmeyer Receiver Flasks seated on the receiver pad (y = 0.016)
+    const receiverGroups: THREE.Group[] = [];
     const receiverMeshes: THREE.Mesh[] = [];
     const receiverLiquidMeshes: Record<
       ReceiverCutId,
@@ -962,6 +972,7 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       flaskGrp.add(liqMesh);
 
       receiverLiquidMeshes[cfg.id] = { liquid: liqMesh, ring: collarMat };
+      receiverGroups.push(flaskGrp);
       scene.add(flaskGrp);
     });
 
@@ -1070,10 +1081,45 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       }
       controls.update();
 
+      // Phase 3: Synchronize 3D apparatus rig visibility
+      const activeIds = stagedIdsRef.current;
+      const hasPiece = (id: string) => !activeIds || activeIds.includes(id);
+      const hasMantle = hasPiece('heating_mantle');
+      const hasFlask = hasMantle && hasPiece('boiling_flask');
+      const hasColumn = hasFlask && hasPiece('column_assembly');
+      const hasHead = hasColumn && hasPiece('still_head_thermometer');
+      const hasCondenser = hasHead && hasPiece('liebig_condenser');
+      const hasReceiver = hasCondenser && hasPiece('receiver_manifold');
+
+      mantleGrp.visible = hasMantle;
+      potGlassGroup.visible = hasFlask;
+      potJoint.visible = hasFlask;
+      potKeck.visible = hasFlask;
+      potLiquidMesh.visible = hasFlask;
+      potMeniscusMesh.visible = hasFlask;
+      leftClampGroup.visible = hasFlask;
+
       // 2. Column Mode, Still Head, Exact-Span Condenser & Clamps
       const isFractional = st.apparatusMode === 'fractional';
-      simpleColumnGroup.visible = !isFractional;
-      vigreuxColumnGroup.visible = isFractional;
+      simpleColumnGroup.visible = hasColumn && !isFractional;
+      vigreuxColumnGroup.visible = hasColumn && isFractional;
+      stillHeadGroup.visible = hasHead;
+      condenserGroup.visible = hasCondenser;
+      rightClampBoss.visible = hasCondenser;
+      rightClampArm.visible = hasCondenser;
+      rightClampHolder.visible = hasCondenser;
+      manifoldGrp.visible = hasCondenser;
+      if (hoseInMesh) hoseInMesh.visible = hasCondenser;
+      if (hoseOutMesh) hoseOutMesh.visible = hasCondenser;
+
+      elbowCollar.visible = hasReceiver;
+      elbowKeck.visible = hasReceiver;
+      elbowGlassGroup.visible = hasReceiver;
+      receiverPad.visible = hasReceiver;
+      cowSpoutPivot.visible = hasReceiver;
+      for (const rg of receiverGroups) {
+        rg.visible = hasReceiver;
+      }
 
       const targetHeadY = COLUMN_BASE_Y + (isFractional ? VIGREUX_COL_H : SIMPLE_COL_H);
       currentHeadY = THREE.MathUtils.damp(currentHeadY, targetHeadY, 10.0, delta);
@@ -1143,10 +1189,10 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       potLiquidMesh.scale.set(1, 0.45 + potFillRatio * 0.6, 1);
       potMeniscusMesh.position.y = POT_Y - 0.1 + potFillRatio * 0.18;
       potMeniscusMesh.scale.setScalar(0.75 + potFillRatio * 0.25);
-      chipsMesh.visible = st.hasBoilingChips;
+      chipsMesh.visible = hasFlask && st.hasBoilingChips;
 
       // 5. Boiling Bubbles inside Pot
-      bubblesMesh.visible = st.isBoiling;
+      bubblesMesh.visible = hasFlask && st.isBoiling;
       if (st.isBoiling) {
         for (let i = 0; i < POT_BUBBLE_COUNT; i++) {
           const b = bubbleSeeds[i];
@@ -1166,7 +1212,7 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       }
 
       // 6. Vapor Plume Rising through Column
-      const vaporActive = st.vaporFrontProgress > 0.04;
+      const vaporActive = hasHead && st.vaporFrontProgress > 0.04;
       vaporMesh.visible = vaporActive;
       if (vaporActive) {
         const riseHeight = (currentHeadY - POT_Y + 0.18) * st.vaporFrontProgress;
@@ -1187,7 +1233,7 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       condJacketMat.color.setHex(st.isCondenserWaterOn ? 0x38bdf8 : 0xe2e8f0);
       condJacketMat.opacity = st.isCondenserWaterOn ? 0.28 : 0.16;
 
-      const dripping = st.condensateFlowRateMlPerSec > 0.01;
+      const dripping = hasCondenser && st.condensateFlowRateMlPerSec > 0.01;
       dropletsMesh.visible = dripping;
       if (dripping) {
         dropletMat.color.setHex(mix.distillateThreeColor);
@@ -1221,7 +1267,7 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       }
 
       // 8. Uncondensed Escape Mist (when cooling water OFF while boiling)
-      const escaping = st.isBoiling && st.vaporFrontProgress >= 0.85 && !st.isCondenserWaterOn;
+      const escaping = hasCondenser && st.isBoiling && st.vaporFrontProgress >= 0.85 && !st.isCondenserWaterOn;
       escapeMistMesh.visible = escaping;
       if (escaping) {
         for (let i = 0; i < ESCAPE_MIST_COUNT; i++) {

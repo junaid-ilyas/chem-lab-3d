@@ -117,7 +117,7 @@ export const UnknownDistillationModal: React.FC<UnknownDistillationModalProps> =
       isOpen={isOpen}
       onClose={onClose}
       ariaLabelledBy="unknown-distillation-modal-title"
-      className="w-full max-w-2xl"
+      className="w-[calc(100vw-2rem)] max-w-2xl"
     >
       <div className="bg-[#f5f2e9] border-2 border-neutral-900 rounded-xl shadow-2xl w-full overflow-hidden flex flex-col max-h-[90dvh]">
         {/* Header */}

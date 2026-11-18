@@ -147,7 +147,7 @@ export const UnknownSaltModal: React.FC<UnknownSaltModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       ariaLabelledBy="unknown-salt-modal-title"
-      className="w-full max-w-2xl"
+      className="w-[calc(100vw-2rem)] max-w-2xl"
     >
       <div className="bg-[#ede8dc] border-2 border-[#cdc7b5] rounded-xl shadow-2xl w-full overflow-hidden flex flex-col max-h-[92dvh]">
           {/* 1. Modal Header */}

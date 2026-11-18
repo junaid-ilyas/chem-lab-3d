@@ -128,7 +128,7 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       ariaLabelledBy="lab-notebook-modal-title"
-      className="w-full max-w-4xl"
+      className="w-[calc(100vw-2rem)] max-w-2xl"
     >
       <div className="bg-[#f5f2e9] w-full max-h-[92dvh] rounded-xl border-2 border-neutral-900 shadow-2xl flex flex-col overflow-hidden text-neutral-900">
           {/* Header */}

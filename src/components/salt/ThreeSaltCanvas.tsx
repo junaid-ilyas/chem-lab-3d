@@ -11,6 +11,7 @@ export type SaltCameraPreset = 'overview' | 'rack' | 'burner';
 
 interface ThreeSaltCanvasProps {
   saltState: SaltAnalysisState;
+  stagedIds?: string[];
   onSelectTube: (index: number) => void;
   onActiveTubeAnchorUpdate?: (anchor: { x: number; y: number; visible: boolean }) => void;
   onWandCoated?: (cation: CationType, fluidColorHex: string) => void;
@@ -32,6 +33,7 @@ const BUBBLES_PER_TUBE = 24;
 
 export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
   saltState,
+  stagedIds,
   onSelectTube,
   onActiveTubeAnchorUpdate,
   onWandCoated,
@@ -41,6 +43,9 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
   const mountRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<SaltAnalysisState>(saltState);
   stateRef.current = saltState;
+
+  const stagedIdsRef = useRef<string[] | undefined>(stagedIds);
+  stagedIdsRef.current = stagedIds;
 
   // Always-fresh callback refs so WebGL effect never sees stale closures
   const onSelectTubeRef = useRef(onSelectTube);
@@ -979,6 +984,23 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       controls.update();
 
       const currentState = stateRef.current;
+      const activeIds = stagedIdsRef.current;
+      const hasPiece = (id: string) => !activeIds || activeIds.includes(id);
+      const hasRack = hasPiece('tube_rack');
+      const hasWatchGlass = hasPiece('watch_glass');
+      const hasBurner = hasPiece('bunsen_burner');
+      const hasWand = hasWatchGlass && hasBurner && hasPiece('nichrome_wand');
+      const hasDropper = hasRack && hasPiece('reagent_dropper');
+
+      rackGroup.visible = hasRack;
+      watchGlassGroup.visible = hasWatchGlass;
+      burnerGroup.visible = hasBurner;
+      wandGroup.visible = hasWand;
+      dropperGroup.visible = hasDropper;
+      if (!hasBurner) {
+        flameLight.intensity = 0;
+      }
+
       const activeTube = currentState.tubes[currentState.activeTubeIndex] || currentState.tubes[0];
 
       // 11a. Dynamic Fluid Height, Instanced Precipitates & Instanced Effervescence

@@ -158,7 +158,7 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       ariaLabelledBy="evaluation-dossier-title"
-      className="w-full max-w-2xl"
+      className="w-[calc(100vw-2rem)] max-w-2xl"
     >
       <div className="w-full bg-[#f5f2e9] technical-border rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
           {/* Header */}

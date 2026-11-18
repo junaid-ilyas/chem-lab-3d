@@ -86,7 +86,7 @@ export const CrystallizationDossierModal: React.FC<CrystallizationDossierModalPr
       isOpen={isOpen}
       onClose={onClose}
       ariaLabelledBy="crystallization-dossier-title"
-      className="w-full max-w-xl"
+      className="w-[calc(100vw-2rem)] max-w-xl"
     >
       <div className="bg-[#fcfaf2] border-2 border-[#141416] rounded-xl shadow-2xl w-full overflow-hidden text-neutral-900 font-mono">
         {/* Header */}

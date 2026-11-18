@@ -17,6 +17,7 @@ export interface BuretteAnchor {
 
 interface ThreeLabCanvasProps {
   titrationState: TitrationState;
+  stagedIds?: string[];
   onDropLanded?: () => void;
   onBuretteAnchorUpdate?: (anchor: BuretteAnchor) => void;
   onFlowModeChange?: (mode: FlowMode) => void;
@@ -28,6 +29,7 @@ const _projBot = new THREE.Vector3();
 
 export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
   titrationState,
+  stagedIds,
   onDropLanded,
   onBuretteAnchorUpdate,
   onFlowModeChange,
@@ -35,6 +37,9 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
   const mountRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef(titrationState);
   stateRef.current = titrationState;
+
+  const stagedIdsRef = useRef<string[] | undefined>(stagedIds);
+  stagedIdsRef.current = stagedIds;
 
   const onDropLandedRef = useRef(onDropLanded);
   onDropLandedRef.current = onDropLanded;
@@ -1010,6 +1015,25 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       const state = stateRef.current;
       controls.update();
 
+      // Phase 3: Synchronize 3D apparatus group visibility when in Build Rig mode
+      const activeIds = stagedIdsRef.current;
+      const hasPiece = (id: string) => !activeIds || activeIds.includes(id);
+      const hasStand = hasPiece('retort_stand');
+      const hasClamp = hasStand && hasPiece('burette_clamp');
+      const hasBurette = hasClamp && hasPiece('burette');
+      const hasFlask = hasPiece('erlenmeyer');
+      const hasElectrode = hasFlask && hasPiece('ph_electrode');
+      const hasMeter = hasElectrode && hasPiece('ph_meter');
+
+      standGroup.visible = hasStand;
+      bossHeadGroup.visible = hasClamp;
+      armMesh.visible = hasClamp;
+      clampJawsGroup.visible = hasClamp;
+      buretteGroup.visible = hasBurette;
+      flaskGroup.visible = hasFlask;
+      electrodeGroup.visible = hasElectrode;
+      meterGroup.visible = hasMeter;
+
       // Dynamic Burette Liquid Height
       const dispensed = state.dispensedVolume;
       const fractionRemaining = Math.max(0, 1 - dispensed / 50.0);
@@ -1040,7 +1064,7 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       );
 
       // Hanging Half-Drop Surface Tension Animation
-      if (state.hasHangingHalfDrop) {
+      if (state.hasHangingHalfDrop && hasBurette) {
         hangingDropMesh.visible = true;
         // Surface tension breathing quiver
         const quiver = 1.0 + Math.sin(currentTime * 0.006) * 0.04;

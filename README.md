@@ -21,7 +21,11 @@ npm install
 npm run dev
 ```
 
-The development server runs at `http://localhost:3000`. To enable Gemini AI evaluation in the Titration Evaluation Dossier, copy `.env.example` to `.env` and set `GEMINI_API_KEY` (without a key, the server uses its deterministic fallback evaluation).
+The development server runs at `http://localhost:3000`. Routes include `/` (overview), `/login`, `/register`, `/dashboard`, and `/labs/:experimentId` (`/labs/titration`, `/labs/salt`, `/labs/crystallization`, `/labs/distillation`).
+
+Copy `.env.example` to `.env` to configure optional integrations:
+- `GEMINI_API_KEY` — enables Gemini AI evaluation in the Titration Evaluation Dossier (falls back to deterministic grading when omitted).
+- `MONGODB_URI` & `MONGODB_DB_NAME` — connects persistent `users`, `sessions`, and `lab_runs` collections to MongoDB (falls back to `MemoryLabStore` when omitted or unreachable for local dev and Guest Mode).
 
 ## Build and Production
 
@@ -40,9 +44,48 @@ npm start
 ## Verification & Utility Scripts
 
 - `npm run lint` — Type-checks the project with `tsc --noEmit`
-- `npm test` — Runs unit tests (`tsx --test src/services/chemistryKinetics.test.ts`)
+- `npm test` — Runs unit tests (`tsx --test src/services/chemistryKinetics.test.ts server/models/titrationEvaluation.test.ts server/services/storeService.test.ts`)
 - `npm run build` — Builds the client bundle into `dist/`
 - `npm run clean` — Removes `dist/`
+
+## Project Structure
+
+```text
+server.ts                             # Entry point (dotenv + Express bootstrap)
+server/                               # Backend MVC + MongoDB persistence
+  app.ts                              # Express app, DB init, auth middleware, /api mount, Vite dev / dist SPA fallback
+  config/database.ts                  # MongoDB connection with MemoryLabStore fallback
+  middleware/authMiddleware.ts        # HTTP-only session cookie parsing & requireAuth guard
+  routes/                             # aiRoutes.ts, authRoutes.ts, labRunRoutes.ts
+  controllers/                        # aiController.ts, authController.ts, labRunController.ts
+  services/                           # geminiEvaluationService.ts, storeService.ts, storeService.test.ts
+  models/
+    authModels.ts                     # Zod schemas, scrypt password hashing, session token helpers
+    labRunModels.ts                   # Lab run Zod schema & TypeScript record interface
+    titrationEvaluation.ts            # Request schema & deterministic evaluation fallback
+    titrationEvaluation.test.ts       # Backend schema & evaluation unit tests
+
+src/
+  App.tsx                             # React Router shell (/, /login, /register, /dashboard, /labs/:experimentId)
+  main.tsx                            # React entry point
+  index.css                           # Tailwind v4 theme, top-layer <dialog>, :user-invalid
+  constants/experiments.ts            # Shared experiment metadata & route catalog
+  context/AuthContext.tsx             # Session provider, login/register/logout, Guest Mode state
+  pages/                              # LandingPage.tsx, AuthPage.tsx, DashboardPage.tsx, LabWorkbenchPage.tsx
+  experiments/                        # Lazy-loaded experiment modules & custom hooks
+    titration/                        # useTitrationLab.ts, TitrationWorkspace.tsx
+    salt/                             # useSaltAnalysisLab.ts, SaltWorkspace.tsx
+    crystallization/                  # useCrystallizationLab.ts, CrystallizationWorkspace.tsx
+    distillation/                     # useDistillationLab.ts, DistillationWorkspace.tsx
+  components/                         # Shared shell, modals, and 3D/HUD components
+    salt/, crystallization/, distillation/
+  services/                           # apiClient.ts, chemistry models, exports, audio, visibility, tests
+  types/                              # lab.ts, salt.ts, crystallization.ts, distillation.ts
+
+public/assets/aistudio/               # Static image assets
+ROADMAP.md                            # 6-phase architecture & feature roadmap
+DEVELOPMENT_WORKFLOW.md               # Canonical repo & verification rules
+```
 
 ## Titration pH Model
 

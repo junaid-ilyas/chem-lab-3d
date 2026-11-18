@@ -9,6 +9,7 @@ export type CrystallizationCameraPreset = 'overview' | 'beaker' | 'buchner' | 'w
 
 interface ThreeCrystallizationCanvasProps {
   state: CrystallizationState;
+  stagedIds?: string[];
   onBeakerAnchorUpdate?: (anchor: { x: number; y: number; visible: boolean }) => void;
 }
 
@@ -19,11 +20,15 @@ const _dummy = new THREE.Object3D();
 
 export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProps> = ({
   state,
+  stagedIds,
   onBeakerAnchorUpdate,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<CrystallizationState>(state);
   stateRef.current = state;
+
+  const stagedIdsRef = useRef<string[] | undefined>(stagedIds);
+  stagedIdsRef.current = stagedIds;
 
   const anchorCallbackRef = useRef(onBeakerAnchorUpdate);
   anchorCallbackRef.current = onBeakerAnchorUpdate;
@@ -1102,6 +1107,22 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
 
       const cur = stateRef.current;
 
+      // Phase 3: Synchronize 3D apparatus piece visibility
+      const activeIds = stagedIdsRef.current;
+      const hasPiece = (id: string) => !activeIds || activeIds.includes(id);
+      const hasBurner = hasPiece('bunsen_burner');
+      const hasTripod = hasBurner && hasPiece('tripod_gauze');
+      const hasBeaker = hasTripod && hasPiece('dissolution_beaker');
+      const hasIceBath = hasBeaker && hasPiece('ice_bath');
+      const hasBuchner = hasBeaker && hasPiece('buchner_funnel');
+      const hasBalance = hasBuchner && hasPiece('analytical_balance');
+
+      burnerGroup.visible = hasBurner;
+      tripodGroup.visible = hasTripod;
+      beakerGroup.visible = hasBeaker;
+      buchnerGroup.visible = hasBuchner;
+      balanceGroup.visible = hasBalance;
+
       // Update liquid, crystal colors, and crystal habit geometry only when active solute changes
       if (lastSolute !== cur.solute) {
         lastSolute = cur.solute;
@@ -1129,7 +1150,7 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
           : 0.0;
 
       // Burner flame dynamics
-      if (cur.burnerIntensity === 'off') {
+      if (!hasBurner || cur.burnerIntensity === 'off') {
         flameGroup.visible = false;
         flameLight.intensity = 0.0;
       } else {
@@ -1182,7 +1203,7 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
       const slideX = THREE.MathUtils.lerp(heatingStationX, -2.25, slideOffset);
       tripodGroup.position.x = slideX;
       burnerGroup.position.x = slideX;
-      iceBathGroup.visible = cur.isIceBathMounted;
+      iceBathGroup.visible = cur.isIceBathMounted && hasIceBath;
       beakerGroup.position.set(
         heatingStationX,
         cur.isIceBathMounted ? 0.38 : beakerRestY,

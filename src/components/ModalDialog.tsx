@@ -19,7 +19,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
   onClose,
   ariaLabelledBy,
   ariaLabel,
-  className = 'w-full max-w-2xl',
+  className = 'w-[calc(100vw-2rem)] max-w-2xl',
   children,
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
