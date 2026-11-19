@@ -61,6 +61,15 @@ export function calculateFirstDerivativeSeries(
 }
 
 /**
+ * Neutralizes spreadsheet formula-injection prefixes (=, +, -, @, \t, \r)
+ * by prepending a single quote so Excel/Sheets treat the cell as plain text.
+ */
+export function sanitizeExportCell(raw: string | number): string {
+  const str = String(raw);
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+}
+
+/**
  * Builds formatted CSV string
  */
 export function generateTitrationCsv(
@@ -74,18 +83,18 @@ export function generateTitrationCsv(
   lines.push('# CHEMLAB 03 - VIRTUAL ANALYTICAL CHEMISTRY SUITE');
   lines.push('# SIMULATED TITRATION MODEL OUTPUT - NOT INSTRUMENT MEASUREMENTS');
   lines.push('# ========================================================');
-  lines.push(`# Experiment: ${metadata.experimentTitle}`);
-  lines.push(`# Sample: ${metadata.sampleName}`);
-  lines.push(`# Analyte Aliquot: ${metadata.analyteVolumeMl.toFixed(2)} mL of ${metadata.acidType}`);
-  lines.push(`# Analyte Molarity: ${metadata.analyteConcentrationM} M`);
+  lines.push(`# Experiment: ${sanitizeExportCell(metadata.experimentTitle)}`);
+  lines.push(`# Sample: ${sanitizeExportCell(metadata.sampleName)}`);
+  lines.push(`# Analyte Aliquot: ${metadata.analyteVolumeMl.toFixed(2)} mL of ${sanitizeExportCell(metadata.acidType)}`);
+  lines.push(`# Analyte Molarity: ${sanitizeExportCell(metadata.analyteConcentrationM)} M`);
   lines.push(`# Titrant: ${metadata.titrantConcentrationM.toFixed(3)} M NaOH`);
-  lines.push(`# Indicator: ${metadata.indicator}`);
+  lines.push(`# Indicator: ${sanitizeExportCell(metadata.indicator)}`);
   lines.push(`# Final Burette Reading: ${metadata.finalDispensedVolumeMl.toFixed(2)} mL`);
   lines.push(`# Theoretical Equivalence: ${metadata.equivalenceVolumeMl.toFixed(2)} mL`);
   lines.push('# pH model: charge balance and equilibrium with Davies activity correction at 25 C');
   lines.push('# Davies activity correction is intended here for ionic strength <= 0.5 mol/L');
   lines.push(`# Mode: ${metadata.isUnknownMode ? 'Unknown Practical Examination' : 'Guided Analytical Practice'}`);
-  lines.push(`# Timestamp: ${metadata.date}`);
+  lines.push(`# Timestamp: ${sanitizeExportCell(metadata.date)}`);
   lines.push('# ========================================================');
   lines.push('');
 
@@ -267,19 +276,14 @@ export interface DistillationCsvRow {
   activeCut: string;
 }
 
-function escapeSpreadsheetCell(raw: string | number): string {
-  const str = String(raw);
-  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
-}
-
 export function generateDistillationCsv(
   mixtureName: string,
   apparatusMode: string,
   isUnknownMode: boolean,
   rows: DistillationCsvRow[]
 ): string {
-  const safeMix = escapeSpreadsheetCell(isUnknownMode ? 'UNKNOWN SPECIMEN' : mixtureName);
-  const safeMode = escapeSpreadsheetCell(apparatusMode.toUpperCase());
+  const safeMix = sanitizeExportCell(isUnknownMode ? 'UNKNOWN SPECIMEN' : mixtureName);
+  const safeMode = sanitizeExportCell(apparatusMode.toUpperCase());
   const lines: string[] = [
     '# ========================================================',
     '# CHEMLAB 04 - VAPOR-LIQUID EQUILIBRIUM DISTILLATION DATASET',
@@ -296,7 +300,7 @@ export function generateDistillationCsv(
     const xVal = isUnknownMode ? 'MASKED' : r.potMoleFrac.toFixed(4);
     const yVal = isUnknownMode ? 'MASKED' : r.vaporMoleFrac.toFixed(4);
     lines.push(
-      `${idx + 1},${r.distilledMl.toFixed(2)},${r.potTempC.toFixed(2)},${r.headTempC.toFixed(2)},${yVal},${xVal},${escapeSpreadsheetCell(r.activeCut)}`
+      `${idx + 1},${r.distilledMl.toFixed(2)},${r.potTempC.toFixed(2)},${r.headTempC.toFixed(2)},${yVal},${xVal},${sanitizeExportCell(r.activeCut)}`
     );
   });
 
@@ -338,12 +342,12 @@ export function generateDistillationReportTxt(input: DistillationForensicReportI
     'CHEMLAB 04 - DISTILLATION & VLE SEPARATION FORENSIC REPORT',
     '====================================================================',
     `Generated:              ${new Date().toISOString()}`,
-    `Specimen:               ${escapeSpreadsheetCell(input.sampleCode)} (${escapeSpreadsheetCell(input.sampleTitle)})`,
+    `Specimen:               ${sanitizeExportCell(input.sampleCode)} (${sanitizeExportCell(input.sampleTitle)})`,
     `Final Designation:      ${ev.grade}`,
     `Composite Score:        ${ev.score}/100 [${ev.passed ? 'PASSED' : 'REVIEW REQUIRED'}]`,
     '',
     '--- RUBRIC BREAKDOWN (40 / 35 / 25) ---',
-    `1. Binary Pair (40pt):  Submitted ${escapeSpreadsheetCell(input.guessedMixtureName)} -> ${ev.systemCorrect ? 'VERIFIED (40/40)' : 'INCORRECT (0/40)'}`,
+    `1. Binary Pair (40pt):  Submitted ${sanitizeExportCell(input.guessedMixtureName)} -> ${ev.systemCorrect ? 'VERIFIED (40/40)' : 'INCORRECT (0/40)'}`,
     `2. Feed mol% (35pt):    Submitted ${input.guessedVolatilePct.toFixed(1)}% (Error ${ev.compositionErrorPct.toFixed(1)}%) -> ${ev.compositionPoints}/35`,
     `3. Heart Purity (25pt): ${ev.heartVolumeMl.toFixed(1)} mL @ ${ev.heartPurityPct.toFixed(1)}% -> ${ev.separationPoints}/25`,
     '',

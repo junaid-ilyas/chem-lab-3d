@@ -17,8 +17,8 @@ export const EXPERIMENT_CATALOG: ExperimentDescriptor[] = [
     title: 'Acid-Base Titration',
     shortTitle: '01 Titration',
     summary:
-      'Burette-to-flask volumetric titration with live pH probe, indicator color transitions, derivative endpoint detection, and Unknown Challenge grading.',
-    modelScope: '25 C activity-corrected equilibrium (Davies) + Henderson-Hasselbalch solver',
+      'Burette-to-flask volumetric titration with live pH probe, optical meniscus parallax, indicator transitions, derivative endpoint detection, and Unknown Challenge grading.',
+    modelScope: '25 °C charge-balance & acid-base equilibrium with Davies activity correction',
     route: '/labs/titration',
   },
   {
@@ -27,8 +27,8 @@ export const EXPERIMENT_CATALOG: ExperimentDescriptor[] = [
     title: 'Qualitative Salt Analysis',
     shortTitle: '02 Salt Analysis',
     summary:
-      'Systematic wet-chemistry bench: flame tests, H2SO4 acidification, BaCl2/AgNO3 halide checks, and cation hydroxide/sulfide precipitation.',
-    modelScope: 'Curated dry- & wet-test qualitative matrix for 6 binary salts',
+      'Systematic wet-chemistry bench: flame spectroscopy, Dil. H2SO4 & Dil. HCl acidification, BaCl2/AgNO3 anion checks, and dropwise/excess NaOH & NH4OH cation precipitation.',
+    modelScope: 'Curated dry- & wet-test qualitative matrix for 10 binary salt presets + Unknown exams',
     route: '/labs/salt',
   },
   {
@@ -37,8 +37,8 @@ export const EXPERIMENT_CATALOG: ExperimentDescriptor[] = [
     title: 'Fractional Crystallization',
     shortTitle: '03 Crystallization',
     summary:
-      'Thermal dissolution, controlled cooling supersaturation, seed crystal nucleation, and Buchner vacuum filtration of CuSO4.5H2O.',
-    modelScope: 'Piecewise solubility curve + empirical seeding kinetics (simulated crystal yield)',
+      'Thermal dissolution, hot gravity filtration, controlled cooling supersaturation, seed nucleation, Buchner vacuum filtration, and Unknown Impure Sample exams across 4 solutes.',
+    modelScope: 'Mass-conserving piecewise solubility curves + empirical seeding & melting-point purity model',
     route: '/labs/crystallization',
   },
   {
@@ -47,8 +47,8 @@ export const EXPERIMENT_CATALOG: ExperimentDescriptor[] = [
     title: 'Fractional Distillation',
     shortTitle: '04 Distillation',
     summary:
-      'Multi-component boiling flask with Vigreux column, overhead vapor thermometry, Liebig condenser, and fraction receiver switching.',
-    modelScope: 'Binary Raoult + Antoine vapor-liquid equilibrium with column stage separation',
+      'Boiling flask with simple or Vigreux column, overhead vapor dew-point thermometry, Liebig condenser, fraction receiver switching, and Unknown Blend exams.',
+    modelScope: 'Antoine + 3-suffix Margules VLE (EtOH-H2O azeotrope) with mole-weighted Rayleigh distillation',
     route: '/labs/distillation',
   },
 ];

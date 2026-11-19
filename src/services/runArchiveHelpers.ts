@@ -1,8 +1,8 @@
 import { LabRunRecord } from './apiClient';
+import { sanitizeExportCell } from './dataExport';
 
-export function exportRunsToCsv(runs: LabRunRecord[]): void {
-  if (runs.length === 0) return;
-  const escape = (val: string) => `"${val.replace(/"/g, '""')}"`;
+export function generateRunsCsv(runs: LabRunRecord[]): string {
+  const escape = (val: string) => `"${sanitizeExportCell(val).replace(/"/g, '""')}"`;
   const header = ['Created', 'Experiment', 'Mode', 'Title', 'Score', 'Integrity', 'Summary'];
   const rows = runs.map((run) =>
     [
@@ -15,7 +15,12 @@ export function exportRunsToCsv(runs: LabRunRecord[]): void {
       escape(run.summary),
     ].join(',')
   );
-  const csv = [header.join(','), ...rows].join('\n');
+  return [header.join(','), ...rows].join('\n');
+}
+
+export function exportRunsToCsv(runs: LabRunRecord[]): void {
+  if (runs.length === 0) return;
+  const csv = generateRunsCsv(runs);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
