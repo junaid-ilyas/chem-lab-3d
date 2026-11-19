@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { CationType, ReagentType, SaltAnalysisState } from '../../types/salt';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CationType, ReagentType, SaltAnalysisState, TestTubeState } from '../../types/salt';
 import {
   FLAME_EMISSIONS,
   INITIAL_SALT_LEDGER,
@@ -12,13 +12,21 @@ import {
 import { UNKNOWN_SALTS, UnknownSaltId } from '../../services/unknownSalts';
 import { audioEngine } from '../../services/audioEngine';
 
+function cloneInitialTestTubes(): TestTubeState[] {
+  return INITIAL_TEST_TUBES.map((t) => ({
+    ...t,
+    addedReagents: t.addedReagents.map((r) => ({ ...r })),
+    precipitate: t.precipitate ? { ...t.precipitate } : null,
+  }));
+}
+
 export function useSaltAnalysisLab() {
-  const [saltState, setSaltState] = useState<SaltAnalysisState>({
+  const [saltState, setSaltState] = useState<SaltAnalysisState>(() => ({
     activeSaltCode: 'Copper(II) Sulfate [CuSO₄]',
     activeCation: 'Cu2+',
     activeAnion: 'SO4_2-',
     activeTubeIndex: 0,
-    tubes: INITIAL_TEST_TUBES,
+    tubes: cloneInitialTestTubes(),
     bunsenMode: 'oxidizing',
     airVaneAngleDeg: 65,
     isFlameTestRunning: false,
@@ -26,11 +34,24 @@ export function useSaltAnalysisLab() {
     dropperReagent: null,
     reagentMode: 'dropwise',
     protocolStep: 3,
-    verificationLedger: INITIAL_SALT_LEDGER,
+    verificationLedger: INITIAL_SALT_LEDGER.map((item) => ({ ...item })),
     integrityScore: 100,
     spectroscopyWavelengthNm: 515.2,
     flameLabel: 'Emerald Green (515.2 nm)',
-  });
+    wandCoatedTubeIndex: null,
+  }));
+
+  const dropperTimerRef = useRef<number | null>(null);
+  const wandCoatedTubeIndexRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dropperTimerRef.current !== null) {
+        window.clearTimeout(dropperTimerRef.current);
+        dropperTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const [activeTubeAnchor, setActiveTubeAnchor] = useState<{
     x: number;
@@ -64,6 +85,7 @@ export function useSaltAnalysisLab() {
         precipitate: null,
         hasEffervescence: false,
         effervescenceGas: undefined,
+        carbonateConsumed: false,
         addedReagents: [],
         hasFlameTested: false,
         isFlameActive: false,
@@ -139,6 +161,7 @@ export function useSaltAnalysisLab() {
           precipitate: null,
           hasEffervescence: false,
           effervescenceGas: undefined,
+          carbonateConsumed: false,
           addedReagents: [],
           hasFlameTested: false,
           isFlameActive: false,
@@ -198,30 +221,79 @@ export function useSaltAnalysisLab() {
     setSaltState((prev) => ({ ...prev, isFlameTestRunning: false }));
   }, []);
 
-  const handleWandCoated = useCallback((cation: CationType, fluidColorHex: string) => {
-    setSaltState((prev) => ({
-      ...prev,
-      wandCoatedCation: cation,
-      wandCoatedColor: fluidColorHex,
-      wandState: 'dipped',
-    }));
-  }, []);
+  const handleWandCoated = useCallback(
+    (cation: CationType, fluidColorHex: string, tubeIndex?: number) => {
+      setSaltState((prev) => {
+        let resolvedIndex: number | null = null;
+        if (tubeIndex !== undefined && prev.tubes[tubeIndex]) {
+          resolvedIndex = tubeIndex;
+        } else {
+          const active = prev.tubes[prev.activeTubeIndex];
+          if (active && active.cation === cation && active.fluidColorHex === fluidColorHex) {
+            resolvedIndex = prev.activeTubeIndex;
+          } else {
+            const exactIdx = prev.tubes.findIndex(
+              (t) => t.cation === cation && t.fluidColorHex === fluidColorHex
+            );
+            if (exactIdx !== -1) {
+              resolvedIndex = exactIdx;
+            } else {
+              const cationIdx = prev.tubes.findIndex((t) => t.cation === cation);
+              resolvedIndex = cationIdx !== -1 ? cationIdx : null;
+            }
+          }
+        }
+        wandCoatedTubeIndexRef.current = resolvedIndex;
+        return {
+          ...prev,
+          wandCoatedCation: cation,
+          wandCoatedColor: fluidColorHex,
+          wandCoatedTubeIndex: resolvedIndex,
+          wandState: 'dipped',
+        };
+      });
+    },
+    []
+  );
 
   const handleWandFlameIgnited = useCallback(
-    (cation: CationType) => {
+    (cation: CationType, tubeIndex?: number) => {
       setSaltState((prev) => {
         const newTubes = [...prev.tubes];
-        const currentTube = newTubes[prev.activeTubeIndex] || newTubes[0];
-        const updatedTube = {
-          ...currentTube,
+        let targetIndex = prev.activeTubeIndex;
+
+        if (tubeIndex !== undefined && newTubes[tubeIndex]) {
+          targetIndex = tubeIndex;
+        } else if (
+          wandCoatedTubeIndexRef.current !== null &&
+          newTubes[wandCoatedTubeIndexRef.current]?.cation === cation
+        ) {
+          targetIndex = wandCoatedTubeIndexRef.current;
+        } else if (
+          prev.wandCoatedTubeIndex !== undefined &&
+          prev.wandCoatedTubeIndex !== null &&
+          newTubes[prev.wandCoatedTubeIndex]?.cation === cation
+        ) {
+          targetIndex = prev.wandCoatedTubeIndex;
+        } else if (newTubes[prev.activeTubeIndex]?.cation !== cation) {
+          const matchedIdx = newTubes.findIndex((t) => t.cation === cation);
+          if (matchedIdx !== -1) {
+            targetIndex = matchedIdx;
+          }
+        }
+
+        const targetTube = newTubes[targetIndex] || newTubes[0];
+        const updatedTargetTube = {
+          ...targetTube,
           hasFlameTested: true,
           isFlameActive: true,
         };
-        newTubes[prev.activeTubeIndex] = updatedTube;
+        newTubes[targetIndex] = updatedTargetTube;
 
         const flame = FLAME_EMISSIONS[cation] || FLAME_EMISSIONS['none'];
+        const activeTubeAfterUpdate = newTubes[prev.activeTubeIndex] || updatedTargetTube;
         const masked = isUnknownSaltMode && prev.activeTubeIndex === 0;
-        const protocol = buildSaltVerificationLedger(updatedTube, masked);
+        const protocol = buildSaltVerificationLedger(activeTubeAfterUpdate, masked);
 
         return {
           ...prev,
@@ -264,7 +336,11 @@ export function useSaltAnalysisLab() {
         };
       });
 
-      setTimeout(() => {
+      if (dropperTimerRef.current !== null) {
+        window.clearTimeout(dropperTimerRef.current);
+      }
+      dropperTimerRef.current = window.setTimeout(() => {
+        dropperTimerRef.current = null;
         setSaltState((prev) => ({ ...prev, isDropperActive: false, dropperReagent: null }));
       }, 1100);
     },
@@ -302,6 +378,7 @@ export function useSaltAnalysisLab() {
         precipitate: null,
         hasEffervescence: false,
         effervescenceGas: undefined,
+        carbonateConsumed: false,
         addedReagents: [],
         hasFlameTested: false,
         isFlameActive: false,
@@ -325,9 +402,15 @@ export function useSaltAnalysisLab() {
   }, [isUnknownSaltMode, activeUnknownSaltId]);
 
   const handleResetSaltBench = useCallback(() => {
+    if (dropperTimerRef.current !== null) {
+      window.clearTimeout(dropperTimerRef.current);
+      dropperTimerRef.current = null;
+    }
     setIsUnknownSaltMode(false);
+    wandCoatedTubeIndexRef.current = null;
+    const freshTubes = cloneInitialTestTubes();
     const defaultFlame = FLAME_EMISSIONS['Cu2+'];
-    const protocol = buildSaltVerificationLedger(INITIAL_TEST_TUBES[0], false);
+    const protocol = buildSaltVerificationLedger(freshTubes[0], false);
     audioEngine.playGlassClink();
 
     setSaltState((prev) => ({
@@ -336,11 +419,7 @@ export function useSaltAnalysisLab() {
       activeCation: 'Cu2+',
       activeAnion: 'SO4_2-',
       activeTubeIndex: 0,
-      tubes: INITIAL_TEST_TUBES.map((t) => ({
-        ...t,
-        addedReagents: [...t.addedReagents],
-        precipitate: t.precipitate ? { ...t.precipitate } : null,
-      })),
+      tubes: freshTubes,
       isFlameTestRunning: false,
       isDropperActive: false,
       dropperReagent: null,
@@ -351,6 +430,7 @@ export function useSaltAnalysisLab() {
       lastReactionNote: 'Bench reset: all 4 test tubes restored to standard controls.',
       wandCoatedCation: null,
       wandCoatedColor: null,
+      wandCoatedTubeIndex: null,
       wandState: 'resting',
     }));
   }, []);

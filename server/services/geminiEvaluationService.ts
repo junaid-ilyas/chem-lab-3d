@@ -2,11 +2,15 @@ import { GoogleGenAI } from '@google/genai';
 import {
   EvaluateTitrationRequest,
   TitrationEvaluationResponse,
+  TitrationEvaluationResponseSchema,
   buildFallbackTitrationEvaluation,
+  resolveIndicatorName,
 } from '../models/titrationEvaluation';
 
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+
 function createGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
@@ -21,6 +25,7 @@ function createGeminiClient(): GoogleGenAI | null {
 function buildTitrationPrompt(input: EvaluateTitrationRequest): string {
   const volumeError = Math.abs(input.dispensedVolume - input.theoreticalVeq);
   const percentError = ((volumeError / input.theoreticalVeq) * 100).toFixed(2);
+  const indicatorName = resolveIndicatorName(input.indicatorUsed);
 
   return `You are a Senior Chemistry Laboratory Instructor evaluating an undergraduate student's 3D Virtual Acid-Base Titration experiment.
 
@@ -28,6 +33,7 @@ Experiment Details:
 - Title: ${input.experimentName}
 - Analyte: ${input.analyte}
 - Titrant: ${input.titrant}
+- Indicator Used: ${indicatorName}
 - Theoretical Equivalence Volume: ${input.theoreticalVeq} mL
 - Student Final Dispensed Volume: ${input.dispensedVolume.toFixed(2)} mL
 - Absolute Volume Deviation: ${volumeError.toFixed(2)} mL (${percentError}% error)
@@ -42,7 +48,7 @@ Provide an authoritative, encouraging, and technically rigorous evaluation in va
   "score": number (0 to 100),
   "summary": "1-2 sentence executive assessment of the titration result",
   "stoichiometry": "The balanced chemical and net ionic equation",
-  "indicatorMechanism": "Scientific explanation of phenolphthalein indicator equilibrium (colorless to light pink at pH 8.2 - 10.0)",
+  "indicatorMechanism": "Scientific explanation of ${indicatorName} indicator equilibrium, transition behavior, and suitability for this titration",
   "techniqueFeedback": "Specific feedback on titrant delivery rate (dropwise vs stream), meniscus parallax/reading, and endpoint sharpness",
   "safetyNotes": "Crucial lab safety advice regarding corrosive acids and bases"
 }`;
@@ -56,13 +62,35 @@ export async function evaluateTitrationWithAi(
     return buildFallbackTitrationEvaluation(input);
   }
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-3.8-flash',
-    contents: buildTitrationPrompt(input),
-    config: {
-      responseMimeType: 'application/json',
-    },
-  });
+  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
 
-  return JSON.parse(response.text || '{}') as TitrationEvaluationResponse;
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: buildTitrationPrompt(input),
+      config: {
+        responseMimeType: 'application/json',
+      },
+    });
+
+    const rawText = response.text?.trim();
+    if (!rawText) {
+      console.warn('[ChemLab 3D] Gemini returned empty evaluation payload; using deterministic fallback.');
+      return buildFallbackTitrationEvaluation(input);
+    }
+
+    const parsedJson: unknown = JSON.parse(rawText);
+    const validated = TitrationEvaluationResponseSchema.safeParse(parsedJson);
+    if (!validated.success) {
+      console.warn(
+        '[ChemLab 3D] Gemini evaluation failed schema validation; using deterministic fallback.'
+      );
+      return buildFallbackTitrationEvaluation(input);
+    }
+
+    return validated.data;
+  } catch (error: unknown) {
+    console.error('[ChemLab 3D] Gemini evaluation failed; falling back to deterministic evaluation:', error);
+    return buildFallbackTitrationEvaluation(input);
+  }
 }

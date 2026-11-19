@@ -61,7 +61,7 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
           title="Back to ChemLab Overview"
           className="font-mono font-bold tracking-tight text-xs text-neutral-900 hover:underline whitespace-nowrap"
         >
-          CHEMLAB // 03
+          ChemLab <span className="text-[#d94813]">3D</span>
         </Link>
 
         <Link
@@ -110,10 +110,14 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
                     : 'text-amber-800 hover:text-amber-950 hover:bg-[#d5cebd]'
                 }`}
               >
-                <FlaskConical className="w-3 h-3 text-amber-200" />
+                <FlaskConical
+                  className={`w-3 h-3 ${
+                    labMode === 'unknown_challenge' ? 'text-amber-200' : 'text-amber-800'
+                  }`}
+                />
                 <span>Unknown</span>
                 {labMode === 'unknown_challenge' && (
-                  <span className="text-[9px] bg-amber-950/70 text-amber-200 px-1 py-0.2 rounded font-mono uppercase">
+                  <span className="text-[9px] bg-amber-950/70 text-amber-200 px-1 py-0.5 rounded font-mono uppercase">
                     {UNKNOWN_SAMPLES[activeUnknownId].name}
                   </span>
                 )}
@@ -154,7 +158,7 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
         <button
           type="button"
           onClick={onToggleMute}
-          className="p-1 text-neutral-600 hover:text-neutral-900 transition-colors"
+          className="w-9 h-9 flex items-center justify-center rounded-md text-neutral-600 hover:text-neutral-900 hover:bg-[#ded8c7] transition-colors"
           title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
           aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
         >

@@ -9,6 +9,11 @@ import {
   createRigPlacementAnimator,
   isSlotLivePreviewed,
 } from '../../services/rigPlacementAnimator';
+import {
+  attachWebGLContextHandlers,
+  detectSoftwareWebGL,
+  disposeObject3DTree,
+} from '../../services/threeSceneKit';
 
 export type DistillationCameraPreset = 'overview' | 'column' | 'receiver';
 
@@ -86,15 +91,7 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
     if (!container) return;
 
     // Detect software WebGL (SwiftShader / llvmpipe / WARP) for adaptive render pacing
-    const isSoftwareGl = (() => {
-      const probe = document.createElement('canvas').getContext('webgl2');
-      if (!probe) return true;
-      const ext = probe.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : probe.RENDERER;
-      const gpu = String(probe.getParameter(param));
-      probe.getExtension('WEBGL_lose_context')?.loseContext();
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    })();
+    const isSoftwareGl = detectSoftwareWebGL();
 
     // Crisp laboratory scene matching Titration, Salt & Crystallization (no milky haze fog)
     const scene = new THREE.Scene();
@@ -121,7 +118,8 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
     container.appendChild(renderer.domElement);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnv = new RoomEnvironment();
+    const envTexture = pmremGenerator.fromScene(roomEnv, 0.04).texture;
     scene.environment = envTexture;
     pmremGenerator.dispose();
 
@@ -992,11 +990,15 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
     };
     const handlePointerUp = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY) > 6) return;
+      const visibleReceivers = receiverMeshes.filter(
+        (m) => m.visible && m.parent?.visible !== false
+      );
+      if (visibleReceivers.length === 0) return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(receiverMeshes, false);
+      const hits = raycaster.intersectObjects(visibleReceivers, false);
       if (hits.length > 0) {
         const hitId = hits[0].object.userData.receiverId as ReceiverCutId | undefined;
         if (hitId) {
@@ -1006,16 +1008,6 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
     };
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
-
-    const handleContextLost = (e: Event) => {
-      e.preventDefault();
-      setContextLost(true);
-    };
-    const handleContextRestored = () => {
-      setContextLost(false);
-    };
-    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
-    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -1034,6 +1026,7 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
     let isLoopActive = !document.hidden;
     let currentCowYaw = 0;
     let currentHeadY = COLUMN_BASE_Y + VIGREUX_COL_H;
+    let lastAnchor = { x: -9999, y: -9999, visible: false };
 
     const afterDraw = (cb: () => void) => {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -1318,11 +1311,16 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
         const visible = _screenPos.z >= -1 && _screenPos.z <= 1;
         const cw = container.clientWidth;
         const ch = container.clientHeight;
-        onAnchorRef.current({
-          x: (_screenPos.x * 0.5 + 0.5) * cw,
-          y: (-_screenPos.y * 0.5 + 0.5) * ch,
-          visible,
-        });
+        const x = (_screenPos.x * 0.5 + 0.5) * cw;
+        const y = (-_screenPos.y * 0.5 + 0.5) * ch;
+        if (
+          Math.abs(lastAnchor.x - x) > 0.5 ||
+          Math.abs(lastAnchor.y - y) > 0.5 ||
+          lastAnchor.visible !== visible
+        ) {
+          lastAnchor = { x, y, visible };
+          onAnchorRef.current(lastAnchor);
+        }
       }
 
       placementAnimator.apply(
@@ -1391,6 +1389,28 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       }
     };
 
+    const detachContextHandlers = attachWebGLContextHandlers(
+      renderer.domElement,
+      () => {
+        setContextLost(true);
+        isLoopActive = false;
+        cancelAnimationFrame(frameId);
+        window.clearTimeout(frameId);
+      },
+      () => {
+        setContextLost(false);
+        if (!isDisposed && !document.hidden && !isLoopActive) {
+          isLoopActive = true;
+          clock.getDelta();
+          if (isSoftwareGl) {
+            afterDraw(tick);
+          } else {
+            frameId = requestAnimationFrame(tick);
+          }
+        }
+      }
+    );
+
     if (isLoopActive) {
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -1426,20 +1446,10 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       controls.dispose();
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
-      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
-      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+      detachContextHandlers();
 
-      scene.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const mesh = obj as THREE.Mesh;
-          mesh.geometry?.dispose();
-          if (Array.isArray(mesh.material)) {
-            mesh.material.forEach((m) => m.dispose());
-          } else {
-            mesh.material?.dispose();
-          }
-        }
-      });
+      disposeObject3DTree(scene);
+      roomEnv.dispose();
       envTexture.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

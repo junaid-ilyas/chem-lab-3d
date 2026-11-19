@@ -162,6 +162,45 @@ export interface SaltEvaluationResult {
   chemicalEquations: string[];
 }
 
+type CanonicalFlameColor = 'none' | 'green' | 'red' | 'violet' | 'yellow' | 'orange' | 'blue';
+
+function canonicalizeFlameColor(raw: string): CanonicalFlameColor | null {
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized) return null;
+
+  // Check explicit "no characteristic flame color" patterns first using word boundaries
+  // so arbitrary words containing "no" (e.g. "unknown", "monochrome") never false-match.
+  if (
+    /^(none|n\/a|colorless|colourless)$/.test(normalized) ||
+    /\b(no\s+(?:characteristic\s+)?flame(?:\s+colou?r)?|no\s+colou?r|colorless|colourless|clean\s+blue)\b/.test(
+      normalized
+    )
+  ) {
+    return 'none';
+  }
+
+  if (/\b(emerald|apple|blue-?green|green)\b/.test(normalized)) {
+    return 'green';
+  }
+  if (/\b(brick|crimson|carmine|scarlet|orange-?red|red)\b/.test(normalized)) {
+    return 'red';
+  }
+  if (/\b(lilac|violet|purple|lavender)\b/.test(normalized)) {
+    return 'violet';
+  }
+  if (/\b(golden|gold|yellow|amber)\b/.test(normalized)) {
+    return 'yellow';
+  }
+  if (/\borange\b/.test(normalized)) {
+    return 'orange';
+  }
+  if (/\b(blue|azure)\b/.test(normalized)) {
+    return 'blue';
+  }
+
+  return null;
+}
+
 export function evaluateUnknownSalt(
   sampleId: UnknownSaltId,
   userCation: CationType,
@@ -172,10 +211,11 @@ export function evaluateUnknownSalt(
   const cationCorrect = userCation === sample.trueCation;
   const anionCorrect = userAnion === sample.trueAnion;
 
-  // Flame color match check
+  // Canonicalized flame color match check
+  const userCanonicalFlame = canonicalizeFlameColor(userFlameColor);
+  const expectedCanonicalFlame = canonicalizeFlameColor(sample.flameColorName);
   const flameCorrect =
-    userFlameColor.toLowerCase().includes(sample.flameColorName.toLowerCase().split(' ')[0]) ||
-    userFlameColor.toLowerCase() === sample.flameColorName.toLowerCase();
+    expectedCanonicalFlame !== null && userCanonicalFlame === expectedCanonicalFlame;
 
   let score = 0;
   if (cationCorrect) score += 45;

@@ -9,6 +9,11 @@ import {
   isSlotLivePreviewed,
   isSlotSettling,
 } from '../../services/rigPlacementAnimator';
+import {
+  attachWebGLContextHandlers,
+  detectSoftwareWebGL,
+  disposeObject3DTree,
+} from '../../services/threeSceneKit';
 
 export type CrystallizationCameraPreset = 'overview' | 'beaker' | 'buchner' | 'watch_glass';
 
@@ -75,15 +80,7 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
     if (!container) return;
 
     // Detect software WebGL (SwiftShader / llvmpipe / WARP) for adaptive render pacing
-    const isSoftwareGl = (() => {
-      const probe = document.createElement('canvas').getContext('webgl2');
-      if (!probe) return true;
-      const ext = probe.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : probe.RENDERER;
-      const gpu = String(probe.getParameter(param));
-      probe.getExtension('WEBGL_lose_context')?.loseContext();
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    })();
+    const isSoftwareGl = detectSoftwareWebGL();
 
     // 1. Scene, Camera, Renderer Setup
     const scene = new THREE.Scene();
@@ -1391,6 +1388,22 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
       }
     };
 
+    const detachContextHandlers = attachWebGLContextHandlers(
+      renderer.domElement,
+      () => {
+        isLoopActive = false;
+        cancelAnimationFrame(animId);
+        clearTimeout(animId);
+      },
+      () => {
+        if (!isDisposed && !document.hidden && !isLoopActive) {
+          isLoopActive = true;
+          clock.getDelta();
+          animId = requestAnimationFrame(animate);
+        }
+      }
+    );
+
     if (isLoopActive) {
       animId = requestAnimationFrame(animate);
     }
@@ -1424,6 +1437,7 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
       isDisposed = true;
       isLoopActive = false;
       unsubscribeVisibility();
+      detachContextHandlers();
       window.removeEventListener('resize', handleResize);
       resizeObserver.disconnect();
       cancelAnimationFrame(animId);
@@ -1435,16 +1449,7 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
       // Dispose all geometries, textures, and materials cleanly to prevent GPU memory leaks
       lcdTexture.dispose();
       Object.values(crystalGeometries).forEach((geo) => geo.dispose());
-      scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
-          obj.geometry?.dispose();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
-          } else {
-            obj.material?.dispose();
-          }
-        }
-      });
+      disposeObject3DTree(scene);
 
       renderer.dispose();
       if (container.contains(renderer.domElement)) {

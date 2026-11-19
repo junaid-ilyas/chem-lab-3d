@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import { z } from 'zod';
+
+const scryptAsync = promisify(crypto.scrypt);
 
 export const RegisterSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
@@ -40,17 +43,18 @@ export interface SessionRecord {
 
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
-export function hashPassword(password: string): string {
+export async function hashPassword(password: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+  const derived = (await scryptAsync(password, salt, 64)) as Buffer;
+  return `${salt}:${derived.toString('hex')}`;
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const [salt, keyHex] = storedHash.split(':');
   if (!salt || !keyHex) return false;
-  const derived = crypto.scryptSync(password, salt, 64);
   const storedBuf = Buffer.from(keyHex, 'hex');
+  if (storedBuf.length === 0) return false;
+  const derived = (await scryptAsync(password, salt, 64)) as Buffer;
   if (derived.length !== storedBuf.length) return false;
   return crypto.timingSafeEqual(derived, storedBuf);
 }

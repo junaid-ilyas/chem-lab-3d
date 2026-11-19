@@ -277,8 +277,118 @@ export function calculateTitrationPh(
   }, initialIonicStrength);
 }
 
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const clampByte = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+  const toHex = (n: number) => clampByte(n).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  const u = Math.max(0, Math.min(1, t));
+  return a + (b - a) * u;
+}
+
+function lerpRgb(
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number
+): [number, number, number] {
+  return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+}
+
 /**
- * Returns color representation of the solution for any supported indicator
+ * Henderson-Hasselbalch deprotonated indicator fraction:
+ * alpha(In-) = 1 / (1 + 10^(pKa - pH))
+ */
+function hendersonHasselbalchFraction(ph: number, pKa: number): number {
+  return 1 / (1 + Math.pow(10, pKa - ph));
+}
+
+interface IndicatorInterpolationSpec {
+  ph: number;
+  pKa: number;
+  phLow: number;
+  phHigh: number;
+  acidHex: string;
+  midHex: string;
+  baseHex: string;
+  acidOpacity: number;
+  midOpacity: number;
+  baseOpacity: number;
+  describe: (ph: number) => string;
+}
+
+function interpolateIndicatorColor(spec: IndicatorInterpolationSpec): PhColorProfile {
+  const {
+    ph,
+    pKa,
+    phLow,
+    phHigh,
+    acidHex,
+    midHex,
+    baseHex,
+    acidOpacity,
+    midOpacity,
+    baseOpacity,
+    describe,
+  } = spec;
+
+  let rgb: [number, number, number];
+  let hex: string;
+  let opacity: number;
+
+  if (ph <= phLow) {
+    rgb = hexToRgb(acidHex);
+    hex = acidHex;
+    opacity = acidOpacity;
+  } else if (ph >= phHigh) {
+    rgb = hexToRgb(baseHex);
+    hex = baseHex;
+    opacity = baseOpacity;
+  } else {
+    const f = hendersonHasselbalchFraction(ph, pKa);
+    const fLow = hendersonHasselbalchFraction(phLow, pKa);
+    const fHigh = hendersonHasselbalchFraction(phHigh, pKa);
+
+    if (ph <= pKa) {
+      const u = (f - fLow) / Math.max(1e-9, 0.5 - fLow);
+      rgb = lerpRgb(hexToRgb(acidHex), hexToRgb(midHex), u);
+      hex = ph === pKa ? midHex : rgbToHex(rgb[0], rgb[1], rgb[2]);
+      opacity = lerp(acidOpacity, midOpacity, u);
+    } else {
+      const u = (f - 0.5) / Math.max(1e-9, fHigh - 0.5);
+      rgb = lerpRgb(hexToRgb(midHex), hexToRgb(baseHex), u);
+      hex = rgbToHex(rgb[0], rgb[1], rgb[2]);
+      opacity = lerp(midOpacity, baseOpacity, u);
+    }
+  }
+
+  const r = Math.max(0, Math.min(255, Math.round(rgb[0])));
+  const g = Math.max(0, Math.min(255, Math.round(rgb[1])));
+  const b = Math.max(0, Math.min(255, Math.round(rgb[2])));
+  const roundedOpacity = Number(opacity.toFixed(2));
+  const threeColor = (r << 16) | (g << 8) | b;
+
+  return {
+    hex,
+    cssRgba: `rgba(${r}, ${g}, ${b}, ${roundedOpacity})`,
+    threeColor,
+    opacity: roundedOpacity,
+    description: describe(ph),
+  };
+}
+
+/**
+ * Returns smooth Henderson-Hasselbalch color representation of the solution for any supported indicator
  */
 export function getIndicatorColor(
   indicatorType: IndicatorType = 'phenolphthalein',
@@ -295,47 +405,25 @@ export function getIndicatorColor(
         description: 'Localized cobalt blue plume at drop impact',
       };
     }
-    if (ph < 6.0) {
-      return {
-        hex: '#fde047',
-        cssRgba: 'rgba(253, 224, 71, 0.84)',
-        threeColor: 0xfde047,
-        opacity: 0.82,
-        description: 'Translucent yellow (Acidic form)',
-      };
-    } else if (ph < 6.8) {
-      return {
-        hex: '#a3e635',
-        cssRgba: 'rgba(163, 230, 53, 0.85)',
-        threeColor: 0xa3e635,
-        opacity: 0.84,
-        description: 'Yellow-Green transition',
-      };
-    } else if (ph <= 7.2) {
-      return {
-        hex: '#10b981',
-        cssRgba: 'rgba(16, 185, 129, 0.88)',
-        threeColor: 0x10b981,
-        opacity: 0.86,
-        description: 'Emerald green (Neutral Equivalence Endpoint)',
-      };
-    } else if (ph <= 7.8) {
-      return {
-        hex: '#0284c7',
-        cssRgba: 'rgba(2, 132, 199, 0.88)',
-        threeColor: 0x0284c7,
-        opacity: 0.88,
-        description: 'Green-Blue transition',
-      };
-    } else {
-      return {
-        hex: '#2563eb',
-        cssRgba: 'rgba(37, 99, 235, 0.90)',
-        threeColor: 0x2563eb,
-        opacity: 0.90,
-        description: 'Royal cobalt blue (Alkaline excess)',
-      };
-    }
+    return interpolateIndicatorColor({
+      ph,
+      pKa: 7.0,
+      phLow: 6.0,
+      phHigh: 7.6,
+      acidHex: '#fde047',
+      midHex: '#10b981',
+      baseHex: '#2563eb',
+      acidOpacity: 0.82,
+      midOpacity: 0.86,
+      baseOpacity: 0.9,
+      describe: (val) => {
+        if (val < 6.0) return 'Translucent yellow (Acidic form)';
+        if (val < 6.8) return 'Yellow-Green transition';
+        if (val <= 7.2) return 'Emerald green (Neutral Equivalence Endpoint)';
+        if (val <= 7.6) return 'Green-Blue transition';
+        return 'Royal cobalt blue (Alkaline excess)';
+      },
+    });
   }
 
   if (indicatorType === 'starch') {
@@ -393,39 +481,24 @@ export function getIndicatorColor(
         description: 'Localized golden amber plume at drop impact',
       };
     }
-    if (ph < 3.1) {
-      return {
-        hex: '#ef4444',
-        cssRgba: 'rgba(239, 68, 68, 0.85)',
-        threeColor: 0xef4444,
-        opacity: 0.85,
-        description: 'Crimson red (Acidic zwitterion)',
-      };
-    } else if (ph < 3.7) {
-      return {
-        hex: '#f97316',
-        cssRgba: 'rgba(249, 115, 22, 0.86)',
-        threeColor: 0xf97316,
-        opacity: 0.85,
-        description: 'Red-Orange transition',
-      };
-    } else if (ph <= 4.4) {
-      return {
-        hex: '#fb923c',
-        cssRgba: 'rgba(251, 146, 60, 0.86)',
-        threeColor: 0xfb923c,
-        opacity: 0.86,
-        description: 'Peach-Orange (Transition Endpoint)',
-      };
-    } else {
-      return {
-        hex: '#eab308',
-        cssRgba: 'rgba(234, 179, 8, 0.88)',
-        threeColor: 0xeab308,
-        opacity: 0.88,
-        description: 'Golden yellow (Deprotonated form)',
-      };
-    }
+    return interpolateIndicatorColor({
+      ph,
+      pKa: 3.7,
+      phLow: 3.1,
+      phHigh: 4.4,
+      acidHex: '#ef4444',
+      midHex: '#f97316',
+      baseHex: '#eab308',
+      acidOpacity: 0.85,
+      midOpacity: 0.86,
+      baseOpacity: 0.88,
+      describe: (val) => {
+        if (val < 3.1) return 'Crimson red (Acidic zwitterion)';
+        if (val < 3.7) return 'Red-Orange transition';
+        if (val <= 4.4) return 'Peach-Orange (Transition Endpoint)';
+        return 'Golden yellow (Deprotonated form)';
+      },
+    });
   }
 
   // Default: Phenolphthalein
@@ -439,39 +512,24 @@ export function getIndicatorColor(
     };
   }
 
-  if (ph < 8.2) {
-    return {
-      hex: '#DFEFF9',
-      cssRgba: 'rgba(223, 239, 249, 0.85)',
-      threeColor: 0xdfeff9,
-      opacity: 0.82,
-      description: 'Colorless aqueous (Acidic form)',
-    };
-  } else if (ph < 8.6) {
-    return {
-      hex: '#fbcfe8',
-      cssRgba: 'rgba(251, 207, 232, 0.78)',
-      threeColor: 0xfbcfe8,
-      opacity: 0.78,
-      description: 'Faint persistent pink (Equivalence Endpoint)',
-    };
-  } else if (ph < 10.0) {
-    return {
-      hex: '#f472b6',
-      cssRgba: 'rgba(244, 114, 182, 0.85)',
-      threeColor: 0xf472b6,
-      opacity: 0.85,
-      description: 'Vibrant pink (Alkaline excess)',
-    };
-  } else {
-    return {
-      hex: '#db2777',
-      cssRgba: 'rgba(219, 39, 119, 0.90)',
-      threeColor: 0xdb2777,
-      opacity: 0.90,
-      description: 'Deep magenta (Severely overshot)',
-    };
-  }
+  return interpolateIndicatorColor({
+    ph,
+    pKa: 9.3,
+    phLow: 8.2,
+    phHigh: 10.0,
+    acidHex: '#DFEFF9',
+    midHex: '#f472b6',
+    baseHex: '#db2777',
+    acidOpacity: 0.82,
+    midOpacity: 0.85,
+    baseOpacity: 0.9,
+    describe: (val) => {
+      if (val < 8.2) return 'Colorless aqueous (Acidic form)';
+      if (val < 8.6) return 'Faint persistent pink (Equivalence Endpoint)';
+      if (val < 10.0) return 'Vibrant pink (Alkaline excess)';
+      return 'Deep magenta (Severely overshot)';
+    },
+  });
 }
 
 /**
@@ -488,12 +546,14 @@ export function generateTheoreticalCurve(
   acidMl: number = 25.0,
   maxBaseMl: number = 50.0,
   steps: number = 100,
-  acidType: AcidType = 'hydrochloric_acid'
+  acidType: AcidType = 'hydrochloric_acid',
+  acidConcentration: number = 0.1,
+  baseConcentration: number = 0.1
 ): Array<{ volume: number; ph: number }> {
   const points: Array<{ volume: number; ph: number }> = [];
   for (let i = 0; i <= steps; i++) {
     const v = (i / steps) * maxBaseMl;
-    const ph = calculateTitrationPh(v, acidMl, 0.100, 0.100, acidType);
+    const ph = calculateTitrationPh(v, acidMl, acidConcentration, baseConcentration, acidType);
     points.push({ volume: Number(v.toFixed(2)), ph: Number(ph.toFixed(2)) });
   }
   return points;

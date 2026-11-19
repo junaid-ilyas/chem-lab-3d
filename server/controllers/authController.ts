@@ -35,7 +35,7 @@ export async function postRegister(req: Request, res: Response): Promise<Respons
   const user = await store.createUser({
     name: parsed.data.name,
     email: parsed.data.email,
-    passwordHash: hashPassword(parsed.data.password),
+    passwordHash: await hashPassword(parsed.data.password),
   });
 
   const token = generateSessionToken();
@@ -59,7 +59,7 @@ export async function postLogin(req: Request, res: Response): Promise<Response> 
 
   const store = getStore();
   const user = await store.findUserByEmail(parsed.data.email);
-  if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {
+  if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
     return res.status(401).json({
       error: 'Invalid email or password.',
     });

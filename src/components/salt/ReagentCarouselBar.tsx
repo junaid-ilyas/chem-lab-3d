@@ -23,6 +23,7 @@ const REAGENTS: Array<{ id: ReagentType; label: string }> = [
   { id: 'NaOH', label: 'NaOH' },
   { id: 'NH4OH', label: 'NH₄OH' },
   { id: 'Dil_HCl', label: 'Dil. HCl' },
+  { id: 'Dil_H2SO4', label: 'Dil. H₂SO₄' },
   { id: 'BaCl2', label: 'BaCl₂' },
   { id: 'AgNO3', label: 'AgNO₃' },
 ];

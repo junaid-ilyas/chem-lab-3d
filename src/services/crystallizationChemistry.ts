@@ -152,11 +152,35 @@ export function evaluateCrystallizationPurity(
   feedback: string[];
 } {
   const profile = SOLUTE_PROFILES[solute];
+
+  if (collectedMassG <= 0) {
+    return {
+      purityPct: 0,
+      crystalHabitRating: 'Amorphous Slurry',
+      grade: 'D',
+      meltingPointObservedC: 0,
+      feedback: [
+        '⚠ No crystals were collected. Cool the saturated solution and complete vacuum filtration to recover crystalline product.',
+      ],
+    };
+  }
+
   let basePurity = profile.initialPurityPct;
   const feedback: string[] = [];
 
   // 1. Hot Filtration impact
-  if (isHotFiltered) {
+  if (profile.contaminantType === 'soluble_salt') {
+    basePurity += 8.0;
+    if (isHotFiltered) {
+      feedback.push(
+        `✓ Hot gravity filtration performed (optional for soluble ${profile.contaminantName} impurity, which remains dissolved in mother liquor).`
+      );
+    } else {
+      feedback.push(
+        `✓ Soluble impurity (${profile.contaminantName}) remains dissolved in the mother liquor; hot gravity filtration is not required.`
+      );
+    }
+  } else if (isHotFiltered) {
     basePurity += 7.0;
     feedback.push('✓ Hot gravity filtration successfully removed insoluble contaminants.');
   } else {
@@ -238,8 +262,8 @@ export const INITIAL_CRYSTALLIZATION_STATE: CrystallizationState = {
   isIceBathMounted: false,
   coolingMode: 'none',
   hasSeedCrystal: false,
-  dissolvedSoluteG: 8.5, // initial room-temp dissolved portion (23g/100mL in 28mL ≈ 6.5-8.5g)
-  undissolvedSoluteG: 23.5,
+  dissolvedSoluteG: 9.5, // initial room-temp dissolved pure solute (22°C in 28 mL ≈ 9.50 g)
+  undissolvedSoluteG: 16.9, // remaining pure solute (32.0 g * 82.5% = 26.4 g total pure solute)
   crystallizedMassG: 0.0,
   growthProgress: 0.0,
   isHotFiltered: false,

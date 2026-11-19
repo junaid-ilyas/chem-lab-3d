@@ -259,7 +259,7 @@ export function solveSingleStageVle(
 
 /**
  * Multi-stage total-reflux approximation (simple = 1 equilibrium stage; fractional Vigreux = 5 stages).
- * Returns overhead vapor composition and overhead condensing head temperature.
+ * Returns overhead vapor composition and overhead condensing head temperature (dew point of overhead vapor).
  */
 export function solveOverheadStageVle(
   mixtureId: BinaryMixtureId,
@@ -270,18 +270,16 @@ export function solveOverheadStageVle(
   const firstStage = solveSingleStageVle(mixtureId, potX1);
 
   let currentX = firstStage.y1;
+  // On stage 1, vapor y1 is in equilibrium with potX1 at T = firstStage.bubbleTempC,
+  // which is identically the dew point (condensation temperature) of vapor y1.
   let headTempC = firstStage.bubbleTempC;
 
   for (let s = 1; s < stageCount; s++) {
     const next = solveSingleStageVle(mixtureId, currentX);
     currentX = next.y1;
+    // Vapor y_{s+1} leaves stage s+1 in equilibrium with liquid y_s at next.bubbleTempC,
+    // so next.bubbleTempC is the exact dew point of overhead vapor y_{s+1}.
     headTempC = next.bubbleTempC;
-  }
-
-  // Head vapor temperature corresponds to dew-like overhead equilibrium temperature
-  const overheadStage = solveSingleStageVle(mixtureId, currentX);
-  if (stageCount > 1) {
-    headTempC = overheadStage.bubbleTempC;
   }
 
   return {
@@ -289,6 +287,20 @@ export function solveOverheadStageVle(
     headTempC,
     overheadY1: currentX,
   };
+}
+
+/**
+ * Computes mixture molar volume V_m(x1) = x1 * (M1 / rho1) + (1 - x1) * (M2 / rho2) in mL/mol.
+ */
+export function computeMixtureMolarVolume(
+  mixtureId: BinaryMixtureId,
+  volatileMoleFrac: number
+): number {
+  const m = BINARY_MIXTURES[mixtureId];
+  const x = Math.max(0, Math.min(1, volatileMoleFrac));
+  const vm1 = m.volatile.molarMass / m.volatile.densityGPerMl;
+  const vm2 = m.lessVolatile.molarMass / m.lessVolatile.densityGPerMl;
+  return Math.max(1e-6, x * vm1 + (1 - x) * vm2);
 }
 
 /**
@@ -444,6 +456,9 @@ export function createInitialDistillationState(
   };
 }
 
+const BUMPING_COOLDOWN_SECONDS = 8.0;
+const bumpingCooldownByState = new WeakMap<DistillationState, number>();
+
 /**
  * Advances thermal & Rayleigh batch distillation physics by dtSeconds (clamped <= 0.25s)
  */
@@ -494,16 +509,29 @@ export function advanceDistillationPhysics(
 
   const isBoiling = prev.heaterPowerPct >= 25 && nextPotTemp >= potBp - 0.5 && !prev.isDrySafeStop;
 
-  // Check boiling chips bumping hazard if heating past boiling without chips
+  // Check boiling chips bumping hazard (recurs on cooldown if boiling continues without chips)
   let nextBumping = prev.bumpingEvents;
   let nextIntegrity = prev.integrityScore;
   let nextNote = prev.lastTelemetryNote;
+  let nextBumpingCooldown = 0;
 
-  if (isBoiling && !prev.hasBoilingChips && prev.vaporFrontProgress < 0.35 && prev.bumpingEvents === 0) {
-    nextBumping += 1;
-    nextIntegrity = Math.max(40, nextIntegrity - 12);
-    nextNote =
-      'CAUTION: Superheated bumping detected! Add boiling chips immediately for smooth ebullition.';
+  if (isBoiling && !prev.hasBoilingChips) {
+    const prevCooldown = bumpingCooldownByState.has(prev)
+      ? (bumpingCooldownByState.get(prev) ?? 0)
+      : prev.bumpingEvents === 0
+        ? 0
+        : BUMPING_COOLDOWN_SECONDS;
+    const remaining = prevCooldown - dt;
+    if (remaining <= 0) {
+      nextBumping += 1;
+      const penalty = prev.bumpingEvents === 0 ? 12 : 6;
+      nextIntegrity = Math.max(20, nextIntegrity - penalty);
+      nextNote =
+        'CAUTION: Superheated bumping detected! Add boiling chips immediately for smooth ebullition.';
+      nextBumpingCooldown = BUMPING_COOLDOWN_SECONDS;
+    } else {
+      nextBumpingCooldown = remaining;
+    }
   }
 
   // Vapor front climbs up the neck/Vigreux column when boiling
@@ -542,17 +570,26 @@ export function advanceDistillationPhysics(
   };
 
   if (dV > 0.00001) {
-    // Rayleigh differential equation update: V * dx = (y - x) * dV  => x_new = x - (y - x) * dV / V
-    const dx = ((vle.overheadY1 - prev.potVolatileMoleFrac) * dV) / Math.max(4.0, prev.potVolumeMl);
+    // Mole-weighted Rayleigh differential update: N * dx = -(y - x) * dN using component molar volumes (M_i / rho_i)
+    const potMolarVol = computeMixtureMolarVolume(prev.mixtureId, prev.potVolatileMoleFrac);
+    const overheadMolarVol = computeMixtureMolarVolume(prev.mixtureId, vle.overheadY1);
+    const potMoles = Math.max(1e-4, prev.potVolumeMl / potMolarVol);
+    const dN = Math.min(potMoles * 0.5, dV / overheadMolarVol);
+    const dx = ((vle.overheadY1 - prev.potVolatileMoleFrac) * dN) / potMoles;
     nextPotX = Math.max(0.001, Math.min(0.999, prev.potVolatileMoleFrac - dx));
 
     if (prev.isCondenserWaterOn) {
-      // Condensed liquid enters the currently selected cow-adapter receiver flask
+      // Condensed liquid enters the currently selected cow-adapter receiver flask (mole-weighted cut averaging)
       const cut: ReceiverCutId = prev.activeReceiver;
       const curCut = nextReceivers[cut];
+      const curCutMoles =
+        curCut.volumeMl > 0
+          ? curCut.volumeMl / computeMixtureMolarVolume(prev.mixtureId, curCut.volatileMoleFrac)
+          : 0;
+      const totalCutMoles = Math.max(1e-9, curCutMoles + dN);
       const newVol = curCut.volumeMl + dV;
-      const newCutX = (curCut.volatileMoleFrac * curCut.volumeMl + vle.overheadY1 * dV) / newVol;
-      const newCutTemp = (curCut.avgHeadTempC * curCut.volumeMl + nextHeadTemp * dV) / newVol;
+      const newCutX = (curCut.volatileMoleFrac * curCutMoles + vle.overheadY1 * dN) / totalCutMoles;
+      const newCutTemp = (curCut.avgHeadTempC * curCutMoles + nextHeadTemp * dN) / totalCutMoles;
       nextReceivers[cut] = {
         ...curCut,
         volumeMl: newVol,
@@ -598,7 +635,7 @@ export function advanceDistillationPhysics(
   if (nextReceivers.heart.volumeMl >= 2.0 || nextTotalDistilled >= 6.0) nextStep = 4;
   if (nextTotalDistilled >= 22.0 || nextPotVol <= 6.2) nextStep = 5;
 
-  return {
+  const nextState: DistillationState = {
     ...prev,
     potVolumeMl: nextPotVol,
     potVolatileMoleFrac: nextPotX,
@@ -618,4 +655,10 @@ export function advanceDistillationPhysics(
     integrityScore: nextIntegrity,
     lastTelemetryNote: nextNote,
   };
+
+  if (nextBumpingCooldown > 0) {
+    bumpingCooldownByState.set(nextState, nextBumpingCooldown);
+  }
+
+  return nextState;
 }

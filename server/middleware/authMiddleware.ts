@@ -14,7 +14,14 @@ export interface AuthenticatedRequest extends Request {
   sessionTokenHash?: string;
 }
 
-function parseCookieHeader(header: string | undefined): Record<string, string> {
+function isSecureCookie(): boolean {
+  const override = process.env.COOKIE_SECURE?.trim().toLowerCase();
+  if (override === 'false' || override === '0') return false;
+  if (override === 'true' || override === '1') return true;
+  return process.env.NODE_ENV === 'production';
+}
+
+export function parseCookieHeader(header: string | undefined): Record<string, string> {
   if (!header) return {};
   const cookies: Record<string, string> = {};
   for (const part of header.split(';')) {
@@ -23,7 +30,12 @@ function parseCookieHeader(header: string | undefined): Record<string, string> {
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
     if (key) {
-      cookies[key] = decodeURIComponent(val);
+      try {
+        cookies[key] = decodeURIComponent(val);
+      } catch {
+        // Preserve raw value if percent-encoding is malformed so other cookies still parse
+        cookies[key] = val;
+      }
     }
   }
   return cookies;
@@ -33,7 +45,7 @@ export function setSessionCookie(res: Response, token: string): void {
   res.cookie(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isSecureCookie(),
     maxAge: SESSION_TTL_MS,
     path: '/',
   });
@@ -43,7 +55,7 @@ export function clearSessionCookie(res: Response): void {
   res.clearCookie(SESSION_COOKIE_NAME, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isSecureCookie(),
     path: '/',
   });
 }

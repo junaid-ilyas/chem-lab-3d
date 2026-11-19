@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { FlaskConical, Loader2, LogOut, UserCheck } from 'lucide-react';
 import { SiteFooter } from '../components/SiteFooter';
 import { SiteNavbar } from '../components/SiteNavbar';
@@ -13,6 +13,7 @@ interface AuthPageProps {
 export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
   const { user, login, register, logout, enterGuestMode, storageMode } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -22,6 +23,19 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
   const [submitting, setSubmitting] = useState(false);
 
   const isRegister = mode === 'register';
+
+  useEffect(() => {
+    const state = location.state as
+      | { demoCredentials?: { name: string; email: string; password: string } }
+      | null;
+    if (isRegister && state?.demoCredentials) {
+      setName(state.demoCredentials.name);
+      setEmail(state.demoCredentials.email);
+      setPassword(state.demoCredentials.password);
+      setErrorMessage(null);
+      setSubmittedOnce(false);
+    }
+  }, [isRegister, location.state]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -65,11 +79,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
 
   const handleFillDemo = () => {
     const demo = createDemoCredentials();
-    if (isRegister) setName(demo.name);
+    setName(demo.name);
     setEmail(demo.email);
     setPassword(demo.password);
     setErrorMessage(null);
     setSubmittedOnce(false);
+    if (!isRegister) {
+      navigate('/register', { state: { demoCredentials: demo } });
+    }
   };
 
   return (
@@ -161,7 +178,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                     aria-invalid={submittedOnce && name.trim().length < 2}
                     aria-describedby={errorMessage ? 'auth-form-error' : undefined}
                     placeholder="Alex Student"
-                    className={`lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3.5 py-2 text-sm text-[#141416] focus:outline-none focus:border-[#141416] ${
+                    className={`lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3.5 py-2 text-sm text-[#141416] focus:outline-none focus:border-[#141416] focus-visible:ring-2 focus-visible:ring-[#d94813] ${
                       submittedOnce && name.trim().length < 2 ? 'user-invalid-fallback' : ''
                     }`}
                   />
@@ -182,7 +199,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                   aria-invalid={submittedOnce && !email.includes('@')}
                   aria-describedby={errorMessage ? 'auth-form-error' : undefined}
                   placeholder="alex.student@chemlab.test"
-                  className={`lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3.5 py-2 text-sm text-[#141416] focus:outline-none focus:border-[#141416] ${
+                  className={`lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3.5 py-2 text-sm text-[#141416] focus:outline-none focus:border-[#141416] focus-visible:ring-2 focus-visible:ring-[#d94813] ${
                     submittedOnce && !email.includes('@') ? 'user-invalid-fallback' : ''
                   }`}
                 />
@@ -203,7 +220,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                   aria-invalid={submittedOnce && password.length < (isRegister ? 8 : 1)}
                   aria-describedby={errorMessage ? 'auth-form-error' : undefined}
                   placeholder="••••••••"
-                  className={`lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3.5 py-2 text-sm text-[#141416] focus:outline-none focus:border-[#141416] ${
+                  className={`lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3.5 py-2 text-sm text-[#141416] focus:outline-none focus:border-[#141416] focus-visible:ring-2 focus-visible:ring-[#d94813] ${
                     submittedOnce && password.length < (isRegister ? 8 : 1)
                       ? 'user-invalid-fallback'
                       : ''

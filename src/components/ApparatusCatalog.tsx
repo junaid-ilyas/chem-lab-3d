@@ -10,6 +10,7 @@ import {
   Lock,
   RotateCcw,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { ApparatusBuilderController } from '../hooks/useApparatusBuilder';
 import { ApparatusSlot, canStageItem } from '../services/apparatusRig';
@@ -23,6 +24,7 @@ import { ApparatusModelPreview } from './ApparatusModelPreview';
 interface ApparatusCatalogProps {
   isOpen: boolean;
   builder: ApparatusBuilderController;
+  onClose?: () => void;
 }
 
 /** Pixels the pointer must travel before a press turns into a drag (keeps taps as clicks). */
@@ -61,7 +63,7 @@ function ghostTransform(x: number, y: number, tilt: number, extra = ''): string 
   return `translate3d(${x - GHOST_GRAB_X}px, ${y - GHOST_GRAB_Y}px, 0) rotate(${tilt}deg) ${extra}`.trim();
 }
 
-export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, builder }) => {
+export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, builder, onClose }) => {
   const dragRef = useRef<DragSession | null>(null);
   const suppressClickRef = useRef(false);
   const ghostRef = useRef<HTMLDivElement>(null);
@@ -133,6 +135,18 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, buil
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [ghostItem, finishGhost]);
+
+  useEffect(() => {
+    if (isOpen) return;
+    if (dragRef.current) {
+      dragRef.current = null;
+      document.body.style.removeProperty('cursor');
+      clearLiveApparatusDrag();
+      endDrag();
+    }
+    setGhostItem(null);
+    setIsSettling(false);
+  }, [isOpen, endDrag]);
 
   useEffect(
     () => () => {
@@ -338,58 +352,80 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, buil
   };
 
   return (
-    <motion.aside
-      id="apparatus-catalog-drawer"
-      aria-label="Apparatus equipment catalog"
-      initial={{ x: -280, opacity: 0 }}
-      animate={{ x: 0, opacity: 1 }}
-      exit={{ x: -280, opacity: 0 }}
-      transition={{ duration: 0.22, ease: 'easeOut' }}
-      className="lab-panel-contain w-72 bg-[#f5f2e9] technical-border-r border-[#cdc7b5] h-full flex flex-col shrink-0 overflow-y-auto shadow-xl z-20"
-    >
-      {/* Header & Mode Switcher */}
-      <div className="px-4 py-3 border-b border-[#cdc7b5] bg-[#eae5d8] shrink-0 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <Layers className="w-4 h-4 text-neutral-800" />
-            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-neutral-900">
-              APPARATUS RIG
-            </h3>
+    <>
+      <div
+        aria-hidden="true"
+        onClick={onClose}
+        className={`lg:hidden absolute inset-0 z-20 bg-black/25 backdrop-blur-[1px] transition-opacity ${
+          builder.draggingId ? 'pointer-events-none opacity-0' : ''
+        }`}
+      />
+      <motion.aside
+        id="apparatus-catalog-drawer"
+        aria-label="Apparatus equipment catalog"
+        initial={{ x: -280, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: -280, opacity: 0 }}
+        transition={{ duration: 0.22, ease: 'easeOut' }}
+        className="lab-panel-contain absolute lg:static inset-y-0 left-0 z-30 w-72 max-w-[85vw] bg-[#f5f2e9] border-r border-[#cdc7b5] h-full flex flex-col shrink-0 overflow-y-auto shadow-xl"
+      >
+        {/* Header & Mode Switcher */}
+        <div className="px-4 py-3 border-b border-[#cdc7b5] bg-[#eae5d8] shrink-0 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Layers className="w-4 h-4 text-neutral-800" />
+              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-neutral-900">
+                APPARATUS RIG
+              </h3>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-mono font-bold bg-[#ded8c7] text-neutral-900 px-1.5 py-0.5 rounded border border-[#cdc7b5] tabular-nums">
+                {stagedCount}/{totalSlots} STAGED
+              </span>
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close apparatus catalog"
+                  className="lg:hidden p-1 rounded border border-[#cdc7b5] bg-[#f5f2e9] hover:bg-[#ded8c7] text-neutral-700 hover:text-neutral-950 transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
-          <span className="text-[10px] font-mono font-bold bg-[#ded8c7] text-neutral-900 px-1.5 py-0.5 rounded border border-[#cdc7b5] tabular-nums">
-            {stagedCount}/{totalSlots} STAGED
-          </span>
-        </div>
 
-        {/* Dual Mode Switcher */}
-        <div
-          role="group"
-          aria-label="Apparatus assembly mode"
-          className="grid grid-cols-2 gap-1 bg-[#ded8c7] p-0.5 rounded-lg border border-[#cdc7b5] text-[10px] font-mono"
-        >
-          <button
-            type="button"
-            onClick={() => builder.setMode('pre_assembled')}
-            className={`py-1.5 rounded font-bold transition-colors ${
-              builder.mode === 'pre_assembled'
-                ? 'bg-[#141416] text-white'
-                : 'text-neutral-700 hover:text-neutral-950'
-            }`}
+          {/* Dual Mode Switcher */}
+          <div
+            role="group"
+            aria-label="Apparatus assembly mode"
+            className="grid grid-cols-2 gap-1 bg-[#ded8c7] p-0.5 rounded-lg border border-[#cdc7b5] text-[10px] font-mono"
           >
-            Pre-Assembled
-          </button>
-          <button
-            type="button"
-            onClick={() => builder.setMode('build_rig')}
-            className={`py-1.5 rounded font-bold transition-colors ${
-              builder.mode === 'build_rig'
-                ? 'bg-[#d94813] text-white'
-                : 'text-neutral-700 hover:text-neutral-950'
-            }`}
-          >
-            Build Rig
-          </button>
-        </div>
+            <button
+              type="button"
+              aria-pressed={builder.mode === 'pre_assembled'}
+              onClick={() => builder.setMode('pre_assembled')}
+              className={`py-1.5 rounded font-bold transition-colors ${
+                builder.mode === 'pre_assembled'
+                  ? 'bg-[#141416] text-white'
+                  : 'text-neutral-700 hover:text-neutral-950'
+              }`}
+            >
+              Pre-Assembled
+            </button>
+            <button
+              type="button"
+              aria-pressed={builder.mode === 'build_rig'}
+              onClick={() => builder.setMode('build_rig')}
+              className={`py-1.5 rounded font-bold transition-colors ${
+                builder.mode === 'build_rig'
+                  ? 'bg-[#d94813] text-white'
+                  : 'text-neutral-700 hover:text-neutral-950'
+              }`}
+            >
+              Build Rig
+            </button>
+          </div>
 
         {isBuildRig && (
           <div className="flex items-center gap-1.5">
@@ -477,6 +513,7 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, buil
           })(),
           document.body
         )}
-    </motion.aside>
+      </motion.aside>
+    </>
   );
 };

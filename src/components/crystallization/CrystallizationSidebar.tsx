@@ -1,7 +1,7 @@
 import React from 'react';
 import { CrystallizationState, CrystallizationSolute } from '../../types/crystallization';
 import { SOLUTE_PROFILES, calculateMaxSoluteCapacityG } from '../../services/crystallizationChemistry';
-import { Beaker, Check, Award, FileText, ChevronDown } from 'lucide-react';
+import { Beaker, Check, Award, FileText, ChevronDown, PanelRightOpen, X } from 'lucide-react';
 
 interface CrystallizationSidebarProps {
   state: CrystallizationState;
@@ -17,16 +17,54 @@ export const CrystallizationSidebar: React.FC<CrystallizationSidebarProps> = ({
   onOpenDossier,
 }) => {
   const [isSoluteDropdownOpen, setIsSoluteDropdownOpen] = React.useState(false);
+  const [mobileOpen, setMobileOpen] = React.useState(false);
   const profile = SOLUTE_PROFILES[state.solute];
   const maxCapacityG = calculateMaxSoluteCapacityG(state.solute, state.temperatureC, state.solventVolumeMl);
 
   return (
-    <aside className="lab-panel-contain w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-4 shrink-0 overflow-y-auto space-y-4 text-neutral-900">
-      {/* 1. Header & Step Segments */}
-      <div>
-        <div className="text-[11px] font-mono uppercase tracking-wider text-neutral-500 font-bold">
-          CRYSTALLIZATION PROTOCOL · STEP 0{state.protocolStep}/05
-        </div>
+    <>
+      {!mobileOpen && (
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          aria-label="Open crystallization protocol sidebar"
+          aria-expanded={false}
+          className="lg:hidden absolute top-1/2 -translate-y-1/2 right-0 z-20 flex items-center gap-1 px-2 py-2.5 rounded-l-lg border border-r-0 border-[#cdc7b5] bg-[#eae5d8]/95 hover:bg-[#ded8c7] text-neutral-900 shadow-md font-mono text-[10px] font-bold uppercase tracking-wider transition-colors"
+        >
+          <PanelRightOpen className="w-3.5 h-3.5 text-[#d94813]" />
+          <span className="hidden sm:inline">Protocol</span>
+        </button>
+      )}
+
+      {mobileOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileOpen(false)}
+          className="lg:hidden absolute inset-0 z-20 bg-black/25 backdrop-blur-[1px]"
+        />
+      )}
+
+      <aside
+        aria-label="Crystallization protocol sidebar"
+        className={`lab-panel-contain ${
+          mobileOpen ? 'flex' : 'hidden'
+        } lg:flex absolute lg:static inset-y-0 right-0 z-30 w-full max-w-80 lg:w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex-col p-4 shrink-0 overflow-y-auto space-y-4 text-neutral-900 shadow-2xl lg:shadow-none`}
+      >
+        {/* 1. Header & Step Segments */}
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-neutral-500 font-bold">
+              CRYSTALLIZATION PROTOCOL · STEP 0{state.protocolStep}/05
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close crystallization protocol sidebar"
+              className="lg:hidden p-1 rounded border border-[#cdc7b5] bg-[#f5f2e9] hover:bg-[#ded8c7] text-neutral-700 hover:text-neutral-950 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
         {/* 5 Segment Progress Bars */}
         <div className="grid grid-cols-5 gap-1.5 my-2">
@@ -262,6 +300,7 @@ export const CrystallizationSidebar: React.FC<CrystallizationSidebarProps> = ({
         <Award className="w-4 h-4 text-amber-400" />
         <span>Generate Crystallization Dossier</span>
       </button>
-    </aside>
+      </aside>
+    </>
   );
 };

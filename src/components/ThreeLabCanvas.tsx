@@ -9,6 +9,10 @@ import {
   createRigPlacementAnimator,
   isSlotLivePreviewed,
 } from '../services/rigPlacementAnimator';
+import {
+  attachWebGLContextHandlers,
+  disposeObject3DTree,
+} from '../services/threeSceneKit';
 import { RotateCcw } from 'lucide-react';
 
 export interface BuretteAnchor {
@@ -21,6 +25,7 @@ export interface BuretteAnchor {
 
 interface ThreeLabCanvasProps {
   titrationState: TitrationState;
+  equivalenceVolume?: number;
   stagedIds?: string[];
   onDropLanded?: () => void;
   onBuretteAnchorUpdate?: (anchor: BuretteAnchor) => void;
@@ -33,6 +38,7 @@ const _projBot = new THREE.Vector3();
 
 export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
   titrationState,
+  equivalenceVolume = 25.0,
   stagedIds,
   onDropLanded,
   onBuretteAnchorUpdate,
@@ -41,6 +47,9 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
   const mountRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef(titrationState);
   stateRef.current = titrationState;
+
+  const equivalenceVolumeRef = useRef(equivalenceVolume);
+  equivalenceVolumeRef.current = equivalenceVolume;
 
   const stagedIdsRef = useRef<string[] | undefined>(stagedIds);
   stagedIdsRef.current = stagedIds;
@@ -60,14 +69,12 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     y: number;
   }>({ hovered: false, x: 0, y: 0 });
 
-  const lastHadHalfDrop = useRef(false);
-
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    const width = container.clientWidth;
-    const height = container.clientHeight;
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
 
     // 1. Scene & Camera Setup (Darker warm putty 3D studio background)
     const scene = new THREE.Scene();
@@ -538,14 +545,30 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     flaskGroup.add(flaskBackMesh);
 
     // 10b. Conical Liquid Frustum inside Erlenmeyer Flask (Rendered second at renderOrder 2 with depthWrite: true)
-    // Tapers along the inner conical glass wall: botR = 0.85, topR decreases as height increases
-    const getFlaskFluidGeo = (h: number) => {
+    // Tapers along the inner conical glass wall: botR = 0.85, topR decreases as height increases.
+    // Mutates a single pre-allocated BufferGeometry in place to avoid per-frame geometry allocation.
+    const flaskFluidGeo = new THREE.CylinderGeometry(1, 1, 1, 48);
+    const flaskFluidBasePos = new Float32Array(
+      (flaskFluidGeo.attributes.position as THREE.BufferAttribute).array as Float32Array
+    );
+    const updateFlaskFluidGeometry = (h: number) => {
       const botR = 0.85;
       const topR = Math.max(0.31, 0.85 - (h / 1.0) * 0.52);
-      return new THREE.CylinderGeometry(topR, botR, h, 48);
+      const posAttr = flaskFluidGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < posAttr.count; i++) {
+        const bx = flaskFluidBasePos[i * 3];
+        const by = flaskFluidBasePos[i * 3 + 1];
+        const bz = flaskFluidBasePos[i * 3 + 2];
+        const radius = by > 0 ? topR : botR;
+        posAttr.setXYZ(i, bx * radius, by * h, bz * radius);
+      }
+      posAttr.needsUpdate = true;
+      flaskFluidGeo.computeVertexNormals();
+      flaskFluidGeo.computeBoundingSphere();
     };
 
     let currentFluidH = 0.38; // Initial height for 25 mL acid solution
+    updateFlaskFluidGeometry(currentFluidH);
 
     // High-visibility aqueous physical liquid material: depthWrite: true ensures it is NEVER culled by glass!
     const flaskFluidMat = new THREE.MeshPhysicalMaterial({
@@ -556,7 +579,7 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       opacity: 0.85, // Rich, tangible aqueous body visible from every angle
       depthWrite: true,
     });
-    const flaskFluidMesh = new THREE.Mesh(getFlaskFluidGeo(currentFluidH), flaskFluidMat);
+    const flaskFluidMesh = new THREE.Mesh(flaskFluidGeo, flaskFluidMat);
     flaskFluidMesh.position.set(0, 0.035 + currentFluidH / 2, 0);
     flaskFluidMesh.renderOrder = 2;
     flaskGroup.add(flaskFluidMesh);
@@ -748,8 +771,10 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       roughness: 0.04,
       metalness: 0.08,
       transparent: true,
-      opacity: 0.90,
-      transmission: 0.70,
+      opacity: 0.72,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      reflectivity: 0.95,
       ior: 1.48,
     });
     const bulbMesh = new THREE.Mesh(bulbGeo, bulbMat);
@@ -967,13 +992,13 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     const MAX_DROPS = 8;
     const dropGeo = new THREE.SphereGeometry(0.024, 16, 16);
     const dropMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff, // Pure colorless clear water
-      transmission: 0.96,
+      color: 0xe6f4ff, // Pure clear aqueous specular highlight
       roughness: 0.02,
       metalness: 0.05,
       ior: 1.333,
+      reflectivity: 1.0,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.58,
       clearcoat: 1.0,
       clearcoatRoughness: 0.02,
       depthWrite: false,
@@ -987,6 +1012,13 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       scene.add(drop);
       dropPool.push(drop);
     }
+
+    // 11a. Continuous Stream Mesh (unit-height cylinder scaled via .scale.y during STREAM flow)
+    const streamGeo = new THREE.CylinderGeometry(0.015, 0.015, 1, 16);
+    const streamMesh = new THREE.Mesh(streamGeo, dropMat);
+    streamMesh.visible = false;
+    streamMesh.renderOrder = 3;
+    scene.add(streamMesh);
 
     // 11b. Physical Hanging Half-Drop Mesh (Suspended on jet tip by surface tension)
     const hangingDropGeo = new THREE.SphereGeometry(0.022, 20, 20);
@@ -1009,6 +1041,7 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
 
     // Render Loop
     let animId = 0;
+    let isDisposed = false;
     let isLoopActive = !document.hidden;
     const placementAnimator = createRigPlacementAnimator({ dropHeight: 0.7 });
     const animate = (currentTime: number) => {
@@ -1070,32 +1103,11 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
         delta
       );
 
-      // Hanging Half-Drop Surface Tension Animation
-      if (state.hasHangingHalfDrop && hasBurette) {
-        hangingDropMesh.visible = true;
-        // Surface tension breathing quiver
-        const quiver = 1.0 + Math.sin(currentTime * 0.006) * 0.04;
-        hangingDropMesh.scale.set(0.85 * (2 - quiver), 1.35 * quiver, 0.85 * (2 - quiver));
-      } else {
-        hangingDropMesh.visible = false;
-      }
-
-      // Detect Half-Drop Detachment (Touch-Off / Wash Down into the flask)
-      if (lastHadHalfDrop.current && !state.hasHangingHalfDrop) {
-        const freeDrop = dropPool.find((d) => !d.visible);
-        if (freeDrop) {
-          freeDrop.visible = true;
-          freeDrop.position.set(-0.55, 1.395, 0);
-        }
-      }
-      lastHadHalfDrop.current = !!state.hasHangingHalfDrop;
-
       // Dynamic Flask Liquid Volume & Surface Height (Rises visibly as volume is dispensed)
       const targetFluidH = 0.38 + (state.dispensedVolume / 50.0) * 0.38;
       if (Math.abs(currentFluidH - targetFluidH) > 0.002) {
         currentFluidH = targetFluidH;
-        flaskFluidMesh.geometry.dispose();
-        flaskFluidMesh.geometry = getFlaskFluidGeo(currentFluidH);
+        updateFlaskFluidGeometry(currentFluidH);
         flaskFluidMesh.position.set(0, 0.035 + currentFluidH / 2, 0);
 
         const currentTopR = Math.max(0.31, 0.85 - (currentFluidH / 1.0) * 0.52);
@@ -1148,6 +1160,14 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       const tipY = 1.44;
       const flaskSurfaceWorldY = flaskBaseY + 0.035 + currentFluidH;
 
+      const isStreaming = state.flowMode === 'STREAM' && fractionRemaining > 0 && hasBurette;
+      streamMesh.visible = isStreaming;
+      if (isStreaming) {
+        const streamHeight = Math.max(0.01, tipY - flaskSurfaceWorldY);
+        streamMesh.scale.set(1, streamHeight, 1);
+        streamMesh.position.set(-0.55, (tipY + flaskSurfaceWorldY) / 2, 0);
+      }
+
       if (state.flowMode !== 'CLOSED' && fractionRemaining > 0) {
         const dropInterval = state.flowMode === 'STREAM' ? 0.04 : 0.45;
         dropTimer += delta;
@@ -1177,8 +1197,11 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
               const freePlume = plumePool.find((p) => !p.active) || plumePool[0];
               const burstProfile = getIndicatorColor(state.indicator, ph, true);
               (freePlume.mesh.material as THREE.MeshBasicMaterial).color.setHex(burstProfile.threeColor);
-              // Calculate dispersion duration based on proximity to equivalence point (25.0 mL)
-              const volumeRemaining = Math.max(0, 25.0 - state.dispensedVolume);
+              // Calculate dispersion duration based on proximity to equivalence point
+              const volumeRemaining = Math.max(
+                0,
+                equivalenceVolumeRef.current - state.dispensedVolume
+              );
               let plumeDuration = 0.45;
               if (volumeRemaining < 1.0) {
                 // Near equivalence: up to 3.2 seconds
@@ -1217,14 +1240,14 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
 
       // Update Physical Hanging Half-Drop (Suspended on capillary tip by surface tension)
       const hasHanging = !!state.hasHangingHalfDrop;
-      hangingDropMesh.visible = hasHanging;
-      if (hasHanging) {
+      hangingDropMesh.visible = hasHanging && hasBurette;
+      if (hasHanging && hasBurette) {
         const wobble = 1.0 + Math.sin(currentTime * 0.008) * 0.05;
         hangingDropMesh.scale.set(0.85 * wobble, 1.35 * (2.0 - wobble), 0.85 * wobble);
       }
 
       // Detect Touch-Off / Wash Down transition (hanging drop transferred into flask solution)
-      if (prevHanging && !hasHanging) {
+      if (prevHanging && !hasHanging && hasBurette) {
         rippleActive = true;
         rippleScale = 0.35;
         rippleOpacity = 0.90;
@@ -1233,7 +1256,10 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
           const freePlume = plumePool.find((p) => !p.active) || plumePool[0];
           const burstProfile = getIndicatorColor(state.indicator, ph, true);
           (freePlume.mesh.material as THREE.MeshBasicMaterial).color.setHex(burstProfile.threeColor);
-          const volumeRemaining = Math.max(0, 25.0 - state.dispensedVolume);
+          const volumeRemaining = Math.max(
+            0,
+            equivalenceVolumeRef.current - state.dispensedVolume
+          );
           let plumeDuration = 0.45;
           if (volumeRemaining < 1.0) {
             plumeDuration = 2.4 + (1.0 - volumeRemaining) * 1.0;
@@ -1376,12 +1402,27 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       placementAnimator.restore();
     };
 
+    const detachContextHandlers = attachWebGLContextHandlers(
+      renderer.domElement,
+      () => {
+        isLoopActive = false;
+        cancelAnimationFrame(animId);
+      },
+      () => {
+        if (!isDisposed && !document.hidden && !isLoopActive) {
+          isLoopActive = true;
+          lastTime = performance.now();
+          animId = requestAnimationFrame(animate);
+        }
+      }
+    );
+
     if (isLoopActive) {
       animId = requestAnimationFrame(animate);
     }
 
     const unsubscribeVisibility = subscribeCanvasVisibility(container, (visible) => {
-      if (visible && !isLoopActive) {
+      if (visible && !isLoopActive && !isDisposed) {
         isLoopActive = true;
         lastTime = performance.now();
         animId = requestAnimationFrame(animate);
@@ -1426,10 +1467,10 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
         let newMode: FlowMode = startFlowMode;
         if (deltaY > 45) {
           newMode = 'STREAM';
-        } else if (deltaY > 12 || deltaY < -12) {
-          newMode = 'DROPWISE';
         } else if (deltaY < -45) {
           newMode = 'CLOSED';
+        } else if (deltaY > 12 || deltaY < -12) {
+          newMode = 'DROPWISE';
         }
         if (newMode !== stateRef.current.flowMode && onFlowModeChangeRef.current) {
           onFlowModeChangeRef.current(newMode);
@@ -1442,9 +1483,12 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
         return;
       }
 
-      raycaster.setFromCamera(pointer, camera);
-      const intersects = raycaster.intersectObjects(stopcockInteractables, true);
-      const hit = intersects.length > 0;
+      let hit = false;
+      if (buretteGroup.visible) {
+        raycaster.setFromCamera(pointer, camera);
+        const intersects = raycaster.intersectObjects(stopcockInteractables, true);
+        hit = intersects.length > 0;
+      }
 
       if (hit !== isHovering) {
         isHovering = hit;
@@ -1464,7 +1508,7 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || !buretteGroup.visible) return;
       const rect = domEl.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -1522,8 +1566,10 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     domEl.addEventListener('pointerleave', onPointerLeave);
 
     return () => {
+      isDisposed = true;
       isLoopActive = false;
       unsubscribeVisibility();
+      detachContextHandlers();
       cancelAnimationFrame(animId);
       resizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
@@ -1531,19 +1577,15 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       domEl.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
       domEl.removeEventListener('pointerleave', onPointerLeave);
+      controls.dispose();
+      roomEnv.dispose();
+      scene.environment?.dispose();
+      gradTex.dispose();
+      plumeTex.dispose();
+      meterTex.dispose();
+      btnTex.dispose();
+      disposeObject3DTree(scene);
       renderer.dispose();
-      tableGeo.dispose();
-      tableMat.dispose();
-      rodGeo.dispose();
-      steelRodMat.dispose();
-      baseGeo.dispose();
-      castIronMat.dispose();
-      tubeGeo.dispose();
-      glassMat.dispose();
-      flaskGeo.dispose();
-      stopcockHandleMat.dispose();
-      stopcockHitGeo.dispose();
-      stopcockHitMat.dispose();
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }

@@ -12,6 +12,7 @@ interface SaltWorkspaceProps {
   apparatusDrawer?: React.ReactNode;
   rigBanner?: React.ReactNode;
   stagedIds?: string[];
+  isRigReady?: boolean;
 }
 
 export const SaltWorkspace: React.FC<SaltWorkspaceProps> = ({
@@ -19,6 +20,7 @@ export const SaltWorkspace: React.FC<SaltWorkspaceProps> = ({
   apparatusDrawer,
   rigBanner,
   stagedIds,
+  isRigReady = true,
 }) => {
   const {
     saltState,
@@ -58,8 +60,14 @@ export const SaltWorkspace: React.FC<SaltWorkspaceProps> = ({
             stagedIds={stagedIds}
             onSelectTube={handleSelectSaltTube}
             onActiveTubeAnchorUpdate={setActiveTubeAnchor}
-            onWandCoated={handleWandCoated}
-            onWandFlameIgnited={handleWandFlameIgnited}
+            onWandCoated={(cation, fluidColorHex) => {
+              if (!isRigReady) return;
+              handleWandCoated(cation, fluidColorHex);
+            }}
+            onWandFlameIgnited={(cation) => {
+              if (!isRigReady) return;
+              handleWandFlameIgnited(cation);
+            }}
             onFlameTestComplete={handleFlameTestComplete}
           />
 
@@ -91,22 +99,39 @@ export const SaltWorkspace: React.FC<SaltWorkspaceProps> = ({
         />
       </main>
 
-      <ReagentCarouselBar
-        reagentMode={saltState.reagentMode}
-        onToggleReagentMode={handleToggleSaltReagentMode}
-        onAddReagent={handleAddSaltReagent}
-        bunsenMode={saltState.bunsenMode}
-        airVaneAngleDeg={saltState.airVaneAngleDeg}
-        onRotateAirVane={handleRotateSaltAirVane}
-        onTriggerFlameTest={handleTriggerFlameTest}
-        isFlameTesting={saltState.isFlameTestRunning}
-        isFlameTested={Boolean(activeSaltTube.hasFlameTested)}
-        isUnknownMode={isMaskedUnknownActive}
-        wavelengthNm={saltState.spectroscopyWavelengthNm}
-        cation={saltState.activeCation}
-        anion={saltState.activeAnion}
-        onResetBench={handleResetSaltBench}
-      />
+      <div
+        className={!isRigReady ? 'opacity-50 pointer-events-none select-none' : undefined}
+        aria-disabled={!isRigReady || undefined}
+      >
+        <ReagentCarouselBar
+          reagentMode={saltState.reagentMode}
+          onToggleReagentMode={() => {
+            if (!isRigReady) return;
+            handleToggleSaltReagentMode();
+          }}
+          onAddReagent={(reagent) => {
+            if (!isRigReady) return;
+            handleAddSaltReagent(reagent);
+          }}
+          bunsenMode={saltState.bunsenMode}
+          airVaneAngleDeg={saltState.airVaneAngleDeg}
+          onRotateAirVane={() => {
+            if (!isRigReady) return;
+            handleRotateSaltAirVane();
+          }}
+          onTriggerFlameTest={() => {
+            if (!isRigReady) return;
+            handleTriggerFlameTest();
+          }}
+          isFlameTesting={saltState.isFlameTestRunning}
+          isFlameTested={Boolean(activeSaltTube.hasFlameTested)}
+          isUnknownMode={isMaskedUnknownActive}
+          wavelengthNm={saltState.spectroscopyWavelengthNm}
+          cation={saltState.activeCation}
+          anion={saltState.activeAnion}
+          onResetBench={handleResetSaltBench}
+        />
+      </div>
 
       <UnknownSaltModal
         isOpen={isUnknownSaltModalOpen}

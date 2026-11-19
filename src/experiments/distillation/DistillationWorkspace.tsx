@@ -13,6 +13,7 @@ interface DistillationWorkspaceProps {
   apparatusDrawer?: React.ReactNode;
   rigBanner?: React.ReactNode;
   stagedIds?: string[];
+  isRigReady?: boolean;
 }
 
 export const DistillationWorkspace: React.FC<DistillationWorkspaceProps> = ({
@@ -20,6 +21,7 @@ export const DistillationWorkspace: React.FC<DistillationWorkspaceProps> = ({
   apparatusDrawer,
   rigBanner,
   stagedIds,
+  isRigReady = true,
 }) => {
   const {
     distillationState,
@@ -51,7 +53,10 @@ export const DistillationWorkspace: React.FC<DistillationWorkspaceProps> = ({
           <ThreeDistillationCanvas
             state={distillationState}
             stagedIds={stagedIds}
-            onSelectReceiver={handleDistillationSelectReceiver}
+            onSelectReceiver={(cut) => {
+              if (!isRigReady) return;
+              handleDistillationSelectReceiver(cut);
+            }}
             onReceiverAnchorUpdate={setDistillationAnchor}
           />
 
@@ -89,20 +94,40 @@ export const DistillationWorkspace: React.FC<DistillationWorkspaceProps> = ({
           activeUnknownCode={UNKNOWN_DISTILLATIONS[activeUnknownDistId].code}
           onSelectMixture={handleDistillationSelectMixture}
           onSelectApparatusMode={handleDistillationSelectMode}
-          onSelectReceiver={handleDistillationSelectReceiver}
+          onSelectReceiver={(cut) => {
+            if (!isRigReady) return;
+            handleDistillationSelectReceiver(cut);
+          }}
           onOpenUnknownModal={() => setIsUnknownDistModalOpen(true)}
           onExportCsv={handleExportDistillationCsv}
         />
       </main>
 
-      <DistillationControlBar
-        state={distillationState}
-        onSetHeaterPower={handleDistillationHeaterPower}
-        onToggleCondenserWater={handleDistillationToggleWater}
-        onAddBoilingChips={handleDistillationAddChips}
-        onSelectReceiver={handleDistillationSelectReceiver}
-        onReset={handleDistillationReset}
-      />
+      <div
+        className={!isRigReady ? 'opacity-50 pointer-events-none select-none' : undefined}
+        aria-disabled={!isRigReady || undefined}
+      >
+        <DistillationControlBar
+          state={distillationState}
+          onSetHeaterPower={(pct) => {
+            if (!isRigReady) return;
+            handleDistillationHeaterPower(pct);
+          }}
+          onToggleCondenserWater={() => {
+            if (!isRigReady) return;
+            handleDistillationToggleWater();
+          }}
+          onAddBoilingChips={() => {
+            if (!isRigReady) return;
+            handleDistillationAddChips();
+          }}
+          onSelectReceiver={(cut) => {
+            if (!isRigReady) return;
+            handleDistillationSelectReceiver(cut);
+          }}
+          onReset={handleDistillationReset}
+        />
+      </div>
 
       <UnknownDistillationModal
         isOpen={isUnknownDistModalOpen}

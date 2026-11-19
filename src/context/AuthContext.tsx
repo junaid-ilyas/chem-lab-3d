@@ -78,13 +78,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(async () => {
-    await apiClient.logout();
-    setUser(null);
-    setIsGuest(false);
     try {
-      window.sessionStorage.removeItem(GUEST_STORAGE_KEY);
-    } catch {
-      // ignore
+      await apiClient.logout();
+    } finally {
+      setUser(null);
+      setIsGuest(false);
+      try {
+        window.sessionStorage.removeItem(GUEST_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
     }
   }, []);
 

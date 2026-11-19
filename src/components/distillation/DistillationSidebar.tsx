@@ -10,7 +10,7 @@ import {
   buildDistillationLedger,
 } from '../../services/distillationChemistry';
 import { UNKNOWN_DISTILLATIONS } from '../../services/unknownDistillations';
-import { Beaker, Check, AlertTriangle, ChevronDown, FlaskConical, Award, Download } from 'lucide-react';
+import { Beaker, Check, AlertTriangle, ChevronDown, FlaskConical, Award, Download, PanelRightOpen, X } from 'lucide-react';
 
 interface DistillationSidebarProps {
   state: DistillationState;
@@ -34,6 +34,7 @@ export const DistillationSidebar: React.FC<DistillationSidebarProps> = ({
   onExportCsv,
 }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const mixture = BINARY_MIXTURES[state.mixtureId];
   const ledger = buildDistillationLedger(state);
 
@@ -61,12 +62,49 @@ export const DistillationSidebar: React.FC<DistillationSidebarProps> = ({
   };
 
   return (
-    <aside className="lab-panel-contain w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-4 shrink-0 overflow-y-auto space-y-3.5 text-neutral-900">
-      {/* 1. Protocol Progress Header */}
-      <div>
-        <div className="text-[11px] font-mono uppercase tracking-wider text-neutral-600 font-bold">
-          DISTILLATION PROTOCOL · STEP 0{state.protocolStep}/05
-        </div>
+    <>
+      {!mobileOpen && (
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          aria-label="Open distillation protocol sidebar"
+          aria-expanded={false}
+          className="lg:hidden absolute top-1/2 -translate-y-1/2 right-0 z-20 flex items-center gap-1 px-2 py-2.5 rounded-l-lg border border-r-0 border-[#cdc7b5] bg-[#eae5d8]/95 hover:bg-[#ded8c7] text-neutral-900 shadow-md font-mono text-[10px] font-bold uppercase tracking-wider transition-colors"
+        >
+          <PanelRightOpen className="w-3.5 h-3.5 text-[#d94813]" />
+          <span className="hidden sm:inline">Protocol</span>
+        </button>
+      )}
+
+      {mobileOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileOpen(false)}
+          className="lg:hidden absolute inset-0 z-20 bg-black/25 backdrop-blur-[1px]"
+        />
+      )}
+
+      <aside
+        aria-label="Distillation protocol sidebar"
+        className={`lab-panel-contain ${
+          mobileOpen ? 'flex' : 'hidden'
+        } lg:flex absolute lg:static inset-y-0 right-0 z-30 w-full max-w-80 lg:w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex-col p-4 shrink-0 overflow-y-auto space-y-3.5 text-neutral-900 shadow-2xl lg:shadow-none`}
+      >
+        {/* 1. Protocol Progress Header */}
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-neutral-600 font-bold">
+              DISTILLATION PROTOCOL · STEP 0{state.protocolStep}/05
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close distillation protocol sidebar"
+              className="lg:hidden p-1 rounded border border-[#cdc7b5] bg-[#f5f2e9] hover:bg-[#ded8c7] text-neutral-700 hover:text-neutral-950 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
         <div className="grid grid-cols-5 gap-1.5 my-2">
           {[1, 2, 3, 4, 5].map((idx) => (
@@ -288,7 +326,8 @@ export const DistillationSidebar: React.FC<DistillationSidebarProps> = ({
         <Download className="w-3.5 h-3.5 text-emerald-400" />
         <span>Export Distillation Curve (.CSV)</span>
       </button>
-    </aside>
+      </aside>
+    </>
   );
 };
 

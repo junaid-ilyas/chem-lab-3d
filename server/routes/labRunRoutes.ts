@@ -5,10 +5,11 @@ import {
   postLabRun,
 } from '../controllers/labRunController';
 import { requireAuth } from '../middleware/authMiddleware';
+import { asyncHandler } from '../middleware/errorHandler';
 
 export const labRunRouter = Router();
 
 labRunRouter.use(requireAuth);
-labRunRouter.get('/', getLabRuns);
-labRunRouter.post('/', postLabRun);
-labRunRouter.delete('/:id', deleteLabRun);
+labRunRouter.get('/', asyncHandler(getLabRuns));
+labRunRouter.post('/', asyncHandler(postLabRun));
+labRunRouter.delete('/:id', asyncHandler(deleteLabRun));

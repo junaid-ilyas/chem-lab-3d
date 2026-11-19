@@ -22,6 +22,8 @@ export interface ILabStore {
   deleteLabRun(userId: string, runId: string): Promise<boolean>;
 }
 
+export const MAX_RUNS_PER_USER = 100;
+
 export class MemoryLabStore implements ILabStore {
   readonly storageMode: StorageMode = 'memory';
   private usersById = new Map<string, UserRecord>();
@@ -85,7 +87,8 @@ export class MemoryLabStore implements ILabStore {
   async listLabRunsByUser(userId: string): Promise<LabRunRecord[]> {
     return Array.from(this.runsById.values())
       .filter((r) => r.userId === userId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, MAX_RUNS_PER_USER);
   }
 
   async createLabRun(userId: string, input: CreateLabRunInput): Promise<LabRunRecord> {
@@ -96,6 +99,16 @@ export class MemoryLabStore implements ILabStore {
       createdAt: new Date().toISOString(),
     };
     this.runsById.set(run.id, run);
+
+    // Enforce the 100-run-per-user cap by evicting the oldest runs for this user
+    const userRuns = Array.from(this.runsById.values()).filter((r) => r.userId === userId);
+    if (userRuns.length > MAX_RUNS_PER_USER) {
+      const overflow = userRuns.length - MAX_RUNS_PER_USER;
+      for (let i = 0; i < overflow; i += 1) {
+        this.runsById.delete(userRuns[i].id);
+      }
+    }
+
     return run;
   }
 

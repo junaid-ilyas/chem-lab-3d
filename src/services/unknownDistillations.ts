@@ -23,7 +23,7 @@ export const UNKNOWN_DISTILLATIONS: Record<UnknownDistillationId, UnknownDistill
   unknown_d1: {
     id: 'unknown_d1',
     code: 'DIST-X1',
-    displayName: 'Unknown Blend D1 (Aqueous Ketone)',
+    displayName: 'Unknown Binary Mixture A',
     trueMixtureId: 'acetone_water',
     trueInitialVolatileMoleFrac: 0.42,
     initialChargeMl: 50.0,
@@ -32,7 +32,7 @@ export const UNKNOWN_DISTILLATIONS: Record<UnknownDistillationId, UnknownDistill
   unknown_d2: {
     id: 'unknown_d2',
     code: 'DIST-X2',
-    displayName: 'Unknown Blend D2 (Azeotropic Spirit)',
+    displayName: 'Unknown Binary Mixture B',
     trueMixtureId: 'ethanol_water',
     trueInitialVolatileMoleFrac: 0.35,
     initialChargeMl: 50.0,
@@ -41,7 +41,7 @@ export const UNKNOWN_DISTILLATIONS: Record<UnknownDistillationId, UnknownDistill
   unknown_d3: {
     id: 'unknown_d3',
     code: 'DIST-X3',
-    displayName: 'Unknown Blend D3 (Organic Solvent Pair)',
+    displayName: 'Unknown Binary Mixture C',
     trueMixtureId: 'hexane_toluene',
     trueInitialVolatileMoleFrac: 0.58,
     initialChargeMl: 50.0,

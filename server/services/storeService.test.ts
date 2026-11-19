@@ -6,17 +6,19 @@ import {
   hashSessionToken,
   verifyPassword,
 } from '../models/authModels';
-import { MemoryLabStore } from './storeService';
+import { CreateLabRunSchema } from '../models/labRunModels';
+import { parseCookieHeader } from '../middleware/authMiddleware';
+import { MAX_RUNS_PER_USER, MemoryLabStore } from './storeService';
 
 describe('authModels & MemoryLabStore', () => {
-  it('hashes and verifies passwords with per-user salts', () => {
-    const hashA = hashPassword('CorrectHorseBattery9');
-    const hashB = hashPassword('CorrectHorseBattery9');
+  it('hashes and verifies passwords asynchronously with per-user salts', async () => {
+    const hashA = await hashPassword('CorrectHorseBattery9');
+    const hashB = await hashPassword('CorrectHorseBattery9');
 
     assert.notEqual(hashA, hashB);
-    assert.equal(verifyPassword('CorrectHorseBattery9', hashA), true);
-    assert.equal(verifyPassword('WrongPassword', hashA), false);
-    assert.equal(verifyPassword('CorrectHorseBattery9', 'malformed-hash'), false);
+    assert.equal(await verifyPassword('CorrectHorseBattery9', hashA), true);
+    assert.equal(await verifyPassword('WrongPassword', hashA), false);
+    assert.equal(await verifyPassword('CorrectHorseBattery9', 'malformed-hash'), false);
   });
 
   it('stores users, manages hashed session tokens, and enforces run ownership', async () => {
@@ -26,12 +28,12 @@ describe('authModels & MemoryLabStore', () => {
     const alice = await store.createUser({
       name: 'Alice Chemist',
       email: 'ALICE@example.com',
-      passwordHash: hashPassword('SecretPass123'),
+      passwordHash: await hashPassword('SecretPass123'),
     });
     const bob = await store.createUser({
       name: 'Bob Analyst',
       email: 'bob@example.com',
-      passwordHash: hashPassword('SecretPass456'),
+      passwordHash: await hashPassword('SecretPass456'),
     });
 
     const foundAlice = await store.findUserByEmail('alice@example.com');
@@ -80,5 +82,52 @@ describe('authModels & MemoryLabStore', () => {
 
     await store.deleteSessionByTokenHash(tokenHash);
     assert.equal(await store.findSessionByTokenHash(tokenHash), null);
+  });
+
+  it('enforces the 100-run-per-user cap in MemoryLabStore', async () => {
+    const store = new MemoryLabStore();
+    const user = await store.createUser({
+      name: 'Cap Tester',
+      email: 'cap@example.com',
+      passwordHash: await hashPassword('SecretPass123'),
+    });
+
+    const createdIds: string[] = [];
+    for (let i = 0; i < MAX_RUNS_PER_USER + 5; i += 1) {
+      const run = await store.createLabRun(user.id, {
+        experiment: 'titration',
+        title: `Run ${i}`,
+        mode: 'guided',
+        summary: `Summary ${i}`,
+        payload: { index: i },
+      });
+      createdIds.push(run.id);
+    }
+
+    const runs = await store.listLabRunsByUser(user.id);
+    assert.equal(runs.length, MAX_RUNS_PER_USER);
+    const remainingIds = new Set(runs.map((r) => r.id));
+    // Oldest 5 runs should have been evicted
+    for (let i = 0; i < 5; i += 1) {
+      assert.equal(remainingIds.has(createdIds[i]), false);
+    }
+    // Newest run should still be present
+    assert.equal(remainingIds.has(createdIds[createdIds.length - 1]), true);
+  });
+
+  it('rejects lab run payloads exceeding 64 KB', () => {
+    const oversized = CreateLabRunSchema.safeParse({
+      experiment: 'titration',
+      title: 'Oversized Run',
+      summary: 'Too much payload data',
+      payload: { blob: 'x'.repeat(70_000) },
+    });
+    assert.equal(oversized.success, false);
+  });
+
+  it('parses valid cookies even when another cookie has malformed percent-encoding', () => {
+    const cookies = parseCookieHeader('bad=%E0%A4%A; chemlab_session=valid_token_123');
+    assert.equal(cookies.chemlab_session, 'valid_token_123');
+    assert.equal(cookies.bad, '%E0%A4%A');
   });
 });

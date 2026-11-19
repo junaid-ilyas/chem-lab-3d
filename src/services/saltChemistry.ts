@@ -162,23 +162,59 @@ export function simulateReagentAddition(
     return { updatedTube: newTube, reactionDescription };
   }
 
-  // Dil. HCl dissolves basic hydroxides & carbonates, while BaSO4 and AgCl remain insoluble
-  if (reagent === 'Dil_HCl' && tube.hasPrecipitate && existingFormula) {
-    if (existingFormula === 'BaSO₄' || existingFormula === 'AgCl') {
-      reactionDescription = `${existingFormula} precipitate remains completely INSOLUBLE in Dil. HCl (Confirmatory Acid Test).`;
+  const alreadyConsumedCarbonate =
+    Boolean(tube.carbonateConsumed) ||
+    tube.addedReagents.some((r) => r.reagent === 'Dil_HCl' || r.reagent === 'Dil_H2SO4');
+
+  // Dil. HCl / Dil. H2SO4 dissolve basic hydroxides & carbonates, while BaSO4, CaSO4, and AgCl remain insoluble
+  if ((reagent === 'Dil_HCl' || reagent === 'Dil_H2SO4') && tube.hasPrecipitate && existingFormula) {
+    const acidLabel = reagent === 'Dil_H2SO4' ? 'Dil. H₂SO₄' : 'Dil. HCl';
+    if (existingFormula === 'BaSO₄' || existingFormula === 'AgCl' || existingFormula === 'CaSO₄') {
+      reactionDescription = `${existingFormula} precipitate remains completely INSOLUBLE in ${acidLabel} (Confirmatory Acid Test).`;
       return { updatedTube: newTube, reactionDescription };
     }
     if (existingFormula === 'BaCO₃' || existingFormula === 'Ag₂CO₃') {
-      newTube.hasPrecipitate = false;
-      newTube.precipitate = null;
+      newTube.carbonateConsumed = true;
       newTube.hasEffervescence = true;
       newTube.effervescenceGas = 'CO₂↑ (Carbon Dioxide)';
-      reactionDescription = `${existingFormula} dissolves briskly in Dil. HCl with evolution of CO₂↑ gas!`;
+      if (reagent === 'Dil_H2SO4' && existingFormula === 'BaCO₃') {
+        newTube.hasPrecipitate = true;
+        newTube.precipitate = {
+          formula: 'BaSO₄',
+          name: 'Barium Sulfate',
+          colorHex: '#ffffff',
+          threeColor: 0xffffff,
+          texture: 'dense',
+          dissolvesInExcess: false,
+        };
+        reactionDescription =
+          'BaCO₃ reacts briskly with Dil. H₂SO₄, evolving CO₂↑ gas while converting into insoluble dense white BaSO₄ precipitate!';
+      } else {
+        newTube.hasPrecipitate = false;
+        newTube.precipitate = null;
+        reactionDescription = `${existingFormula} dissolves briskly in ${acidLabel} with evolution of CO₂↑ gas!`;
+      }
       return { updatedTube: newTube, reactionDescription };
     }
     if (existingFormula.includes('(OH)')) {
       newTube.hasPrecipitate = false;
       newTube.precipitate = null;
+      if (reagent === 'Dil_H2SO4' && tube.cation === 'Ca2+') {
+        newTube.hasPrecipitate = true;
+        newTube.precipitate = {
+          formula: 'CaSO₄',
+          name: 'Calcium Sulfate',
+          colorHex: '#f8fafc',
+          threeColor: 0xf8fafc,
+          texture: 'granular',
+          dissolvesInExcess: false,
+        };
+        newTube.fluidColorHex = '#f8fafc';
+        newTube.fluidThreeColor = 0xf8fafc;
+        reactionDescription =
+          'Ca(OH)₂ neutralizes in Dil. H₂SO₄, leaving a faint white sparingly soluble CaSO₄ precipitate.';
+        return { updatedTube: newTube, reactionDescription };
+      }
       const baseColorMap: Partial<Record<CationType, { hex: string; three: number }>> = {
         'Cu2+': { hex: '#1d4ed8', three: 0x1d4ed8 },
         'Fe3+': { hex: '#9a3412', three: 0x9a3412 },
@@ -186,21 +222,35 @@ export function simulateReagentAddition(
       const restored = baseColorMap[tube.cation] || { hex: '#f1f5f9', three: 0xf1f5f9 };
       newTube.fluidColorHex = restored.hex;
       newTube.fluidThreeColor = restored.three;
-      reactionDescription = `${existingFormula} hydroxide precipitate dissolves back into clear acidic aqueous solution upon adding Dil. HCl.`;
+      reactionDescription = `${existingFormula} hydroxide precipitate dissolves back into clear acidic aqueous solution upon adding ${acidLabel}.`;
       return { updatedTube: newTube, reactionDescription };
     }
   }
 
   // 1. CARBONATE (CO3_2-) - EFFERVESCENCE DYNAMICS
   if (tube.anion === 'CO3_2-') {
-    if (reagent === 'Dil_HCl') {
+    if (reagent === 'Dil_HCl' || reagent === 'Dil_H2SO4') {
+      const acidLabel = reagent === 'Dil_H2SO4' ? 'Dil. H₂SO₄' : 'Dil. HCl';
+      if (alreadyConsumedCarbonate) {
+        newTube.carbonateConsumed = true;
+        newTube.hasEffervescence = false;
+        newTube.effervescenceGas = undefined;
+        reactionDescription = `No further effervescence with ${acidLabel} — carbonate (CO₃²⁻) has already been neutralized to CO₂↑ by prior acid addition.`;
+        return { updatedTube: newTube, reactionDescription };
+      }
+      newTube.carbonateConsumed = true;
       newTube.hasEffervescence = true;
       newTube.effervescenceGas = 'CO₂↑ (Carbon Dioxide)';
       newTube.hasPrecipitate = false;
       newTube.precipitate = null;
-      reactionDescription = 'Brisk effervescence! Colorless, odorless CO₂ gas evolves vigorously (CO₃²⁻ + 2H⁺ → CO₂↑ + H₂O), turning lime water milky.';
+      reactionDescription = `Brisk effervescence with ${acidLabel}! Colorless, odorless CO₂ gas evolves vigorously (CO₃²⁻ + 2H⁺ → CO₂↑ + H₂O), turning lime water milky.`;
       return { updatedTube: newTube, reactionDescription };
     } else if (reagent === 'BaCl2') {
+      if (alreadyConsumedCarbonate) {
+        reactionDescription =
+          'No BaCO₃ precipitate forms with BaCl₂ because CO₃²⁻ was already neutralized to CO₂↑ by prior acid addition.';
+        return { updatedTube: newTube, reactionDescription };
+      }
       newTube.hasPrecipitate = true;
       newTube.precipitate = {
         formula: 'BaCO₃',
@@ -212,6 +262,11 @@ export function simulateReagentAddition(
       };
       reactionDescription = 'Dense white precipitate of BaCO₃ forms, soluble in dilute mineral acids with effervescence.';
     } else if (reagent === 'AgNO3') {
+      if (alreadyConsumedCarbonate) {
+        reactionDescription =
+          'No Ag₂CO₃ precipitate forms with AgNO₃ because CO₃²⁻ was already neutralized to CO₂↑ by prior acid addition.';
+        return { updatedTube: newTube, reactionDescription };
+      }
       newTube.hasPrecipitate = true;
       newTube.precipitate = {
         formula: 'Ag₂CO₃',
@@ -408,6 +463,19 @@ export function simulateReagentAddition(
         dissolvesInExcess: false,
       };
       reactionDescription = 'White granular precipitate of Ca(OH)₂ forms (sparingly soluble in excess alkali).';
+    } else if (reagent === 'Dil_H2SO4') {
+      newTube.hasPrecipitate = true;
+      newTube.precipitate = {
+        formula: 'CaSO₄',
+        name: 'Calcium Sulfate',
+        colorHex: '#f8fafc',
+        threeColor: 0xf8fafc,
+        texture: 'granular',
+        dissolvesInExcess: false,
+      };
+      newTube.fluidColorHex = '#f8fafc';
+      newTube.fluidThreeColor = 0xf8fafc;
+      reactionDescription = 'Faint white precipitate of sparingly soluble CaSO₄ forms with Dil. H₂SO₄ (Ca²⁺ + SO₄²⁻ → CaSO₄↓).';
     }
   }
 
@@ -422,7 +490,20 @@ export function simulateReagentAddition(
 
   // 8. BARIUM (Ba2+)
   else if (tube.cation === 'Ba2+') {
-    if (reagent === 'BaCl2' && tube.anion === 'SO4_2-') {
+    if (reagent === 'Dil_H2SO4') {
+      newTube.hasPrecipitate = true;
+      newTube.precipitate = {
+        formula: 'BaSO₄',
+        name: 'Barium Sulfate',
+        colorHex: '#ffffff',
+        threeColor: 0xffffff,
+        texture: 'dense',
+        dissolvesInExcess: false,
+      };
+      newTube.fluidColorHex = '#f8fafc';
+      newTube.fluidThreeColor = 0xf8fafc;
+      reactionDescription = 'Immediate dense white BaSO₄ precipitate forms with Dil. H₂SO₄ (Ba²⁺ + SO₄²⁻ → BaSO₄↓), insoluble in dilute mineral acids.';
+    } else if (reagent === 'BaCl2' && tube.anion === 'SO4_2-') {
       newTube.hasPrecipitate = true;
       newTube.precipitate = {
         formula: 'BaSO₄',
@@ -473,6 +554,11 @@ export function simulateReagentAddition(
 
   if (tube.anion === 'NO3-' && (reagent === 'BaCl2' || reagent === 'AgNO3')) {
     reactionDescription = `No precipitate with ${reagent === 'BaCl2' ? 'BaCl₂' : 'AgNO₃'} (Nitrates are completely water-soluble; confirm via Brown Ring test).`;
+  }
+
+  if (tube.anion === 'NO3-' && reagent === 'Dil_H2SO4' && !newTube.hasPrecipitate) {
+    reactionDescription =
+      'No precipitate with Dil. H₂SO₄. For nitrate (NO₃⁻) confirmation, perform the Brown Ring Test: add freshly prepared FeSO₄(aq) and layer conc. H₂SO₄ along the tube wall to form a brown [Fe(H₂O)₅(NO)]²⁺ ring at the junction.';
   }
 
   return { updatedTube: newTube, reactionDescription };
@@ -684,22 +770,16 @@ export const INITIAL_TEST_TUBES: TestTubeState[] = [
     id: 3,
     label: 'Tube 3',
     cation: 'Ba2+',
-    anion: 'SO4_2-',
-    saltName: 'Barium Chloride + H₂SO₄',
+    anion: 'Cl-',
+    saltName: 'Barium Chloride (BaCl₂)',
     fluidVolumeMl: 4.5,
     fluidColorHex: '#f1f5f9',
     fluidThreeColor: 0xf1f5f9,
-    hasPrecipitate: true,
-    precipitate: {
-      formula: 'BaSO₄',
-      name: 'Barium Sulfate',
-      colorHex: '#ffffff',
-      threeColor: 0xffffff,
-      texture: 'dense',
-      dissolvesInExcess: false,
-    },
-    addedReagents: [{ reagent: 'BaCl2', mode: 'dropwise' }],
+    hasPrecipitate: false,
+    precipitate: null,
+    addedReagents: [],
     isFlameActive: false,
+    hasFlameTested: false,
     temperatureC: 25.0,
   },
   {
@@ -733,10 +813,17 @@ export function buildSaltVerificationLedger(
   const isBlank = tube.cation === 'none';
   const hasFlame = Boolean(tube.hasFlameTested);
   const hasCationTest = tube.addedReagents.some(
-    (r) => r.reagent === 'NaOH' || r.reagent === 'NH4OH'
+    (r) =>
+      r.reagent === 'NaOH' ||
+      r.reagent === 'NH4OH' ||
+      ((tube.cation === 'Ba2+' || tube.cation === 'Ca2+') && r.reagent === 'Dil_H2SO4')
   );
   const hasAnionTest = tube.addedReagents.some(
-    (r) => r.reagent === 'BaCl2' || r.reagent === 'AgNO3' || r.reagent === 'Dil_HCl'
+    (r) =>
+      r.reagent === 'BaCl2' ||
+      r.reagent === 'AgNO3' ||
+      r.reagent === 'Dil_HCl' ||
+      r.reagent === 'Dil_H2SO4'
   );
 
   const flameProfile = FLAME_EMISSIONS[tube.cation] || FLAME_EMISSIONS['none'];

@@ -66,14 +66,24 @@ export function useDistillationLab(isActive: boolean) {
   const handleDistillationHeaterPower = useCallback((pct: number) => {
     const validPct = HeaterPowerSchema.parse(pct);
     audioEngine.playStopcockClick();
-    setDistillationState((prev) => ({
-      ...prev,
-      heaterPowerPct: validPct,
-      lastTelemetryNote:
-        validPct === 0
-          ? 'Heating mantle turned OFF.'
-          : `Heating mantle set to ${validPct}% thermal output.`,
-    }));
+    setDistillationState((prev) => {
+      if (prev.isDrySafeStop && validPct > 0) {
+        return {
+          ...prev,
+          heaterPowerPct: 0,
+          lastTelemetryNote:
+            'Thermal safety interlock active (<= 6.0 mL pot heel). Reset distillation to recharge flask before heating.',
+        };
+      }
+      return {
+        ...prev,
+        heaterPowerPct: validPct,
+        lastTelemetryNote:
+          validPct === 0
+            ? 'Heating mantle turned OFF.'
+            : `Heating mantle set to ${validPct}% thermal output.`,
+      };
+    });
   }, []);
 
   const handleDistillationToggleWater = useCallback(() => {

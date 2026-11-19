@@ -66,6 +66,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
           {rigBanner}
           <ThreeLabCanvas
             titrationState={titrationState}
+            equivalenceVolume={currentEquivalenceVolume}
             stagedIds={stagedIds}
             onBuretteAnchorUpdate={handleBuretteAnchorUpdate}
             onFlowModeChange={(mode) => {
@@ -101,7 +102,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
         </div>
 
         {/* Right Sidebar: Protocol & State Verification Ledger */}
-        <aside className="lab-panel-contain w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-4 shrink-0 overflow-y-auto space-y-4">
+        <aside className="lab-panel-contain hidden lg:flex w-72 xl:w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex-col p-4 shrink-0 overflow-y-auto space-y-4">
           <div>
             <div className="text-[11px] font-mono uppercase tracking-wider text-neutral-500">
               LABORATORY PROTOCOL · STEP 0{currentStep}/04
@@ -149,7 +150,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
                     {UNKNOWN_SAMPLES[activeUnknownId].displayName}
                   </div>
                   <div className="text-[10px] font-mono text-neutral-600">
-                    {UNKNOWN_SAMPLES[activeUnknownId].acidFormula} · 25.00 mL Aliquot
+                    {UNKNOWN_SAMPLES[activeUnknownId].acidFormula} · {titrationState.acidVolume.toFixed(2)} mL Aliquot
                   </div>
                 </div>
                 <button
@@ -250,7 +251,9 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
             </div>
 
             <div className="flex items-center justify-between text-xs font-mono">
-              <span className="text-neutral-700">Burette charged [50.0 mL]</span>
+              <span className="text-neutral-700">
+                Burette charged [{titrationState.buretteInitialVolume.toFixed(1)} mL]
+              </span>
               <span className="text-emerald-700 font-bold flex items-center gap-1">
                 <Check className="w-3.5 h-3.5" />
                 <Check className="w-3.5 h-3.5 -ml-2" />
@@ -271,7 +274,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
 
             <div className="flex items-center justify-between text-xs font-mono">
               <span className="text-neutral-700">
-                Flask: 25mL {titrationState.acidType === 'acetic_acid' ? 'CH₃COOH' : 'HCl'} + Indicator
+                Flask: {titrationState.acidVolume.toFixed(1)} mL {titrationState.acidType === 'acetic_acid' ? 'CH₃COOH' : 'HCl'} + Indicator
               </span>
               <span className="text-emerald-700 font-bold">
                 <Check className="w-3.5 h-3.5" />
@@ -305,7 +308,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
       <footer className="h-20 border-t border-[#cdc7b5] bg-[#eae5d8] px-4 flex items-center justify-between shrink-0 select-none">
         <div className="flex flex-col gap-1">
           <div className="text-[11px] font-mono text-neutral-700 font-semibold tracking-wide">
-            Burette 1 · 0.100 M NaOH
+            Burette 1 · {titrationState.baseConcentration.toFixed(3)} M NaOH
           </div>
 
           <div className="flex items-center gap-2">
@@ -396,8 +399,10 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
                 </button>
               ) : (
                 <button
+                  type="button"
+                  disabled={!isRigReady}
                   onClick={handleTouchOffHalfDrop}
-                  className="px-3 py-2 text-xs font-mono font-bold rounded bg-amber-500 hover:bg-amber-400 text-neutral-950 border border-amber-600 transition-all flex items-center gap-1.5 shadow-sm motion-safe:animate-pulse"
+                  className="px-3 py-2 text-xs font-mono font-bold rounded bg-amber-500 hover:bg-amber-400 text-neutral-950 border border-amber-600 transition-all flex items-center gap-1.5 shadow-sm motion-safe:animate-pulse disabled:opacity-45"
                   title="Touch-off suspended droplet against flask wall or rinse down with deionized water"
                 >
                   <span className="w-2 h-2 rounded-full bg-white motion-safe:animate-ping" />
@@ -409,8 +414,10 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
             <div className="h-6 w-[1px] bg-[#cdc7b5] mx-1" />
 
             <button
+              type="button"
+              disabled={!isRigReady}
               onClick={handleToggleStirrer}
-              className={`px-3 py-2 text-xs font-mono font-semibold rounded border transition-colors ${
+              className={`px-3 py-2 text-xs font-mono font-semibold rounded border transition-colors disabled:opacity-45 ${
                 titrationState.isStirring
                   ? 'bg-neutral-800 text-white border-neutral-800'
                   : 'bg-[#ded8c7] text-neutral-600 border-[#cdc7b5]'

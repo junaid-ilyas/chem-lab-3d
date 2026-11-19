@@ -45,19 +45,35 @@ export const SiteNavbar: React.FC<SiteNavbarProps> = ({ onQuickGuestLaunch }) =>
         </Link>
 
         <nav aria-label="Primary site navigation" className="hidden md:flex items-center gap-7">
-          <Link to="/" className={navLinkClass(isHome)}>
+          <Link to="/" aria-current={isHome ? 'page' : undefined} className={navLinkClass(isHome)}>
             Home
           </Link>
-          <Link to="/#experiments" className={navLinkClass(isExperiments)}>
+          <Link
+            to="/#experiments"
+            aria-current={isExperiments ? 'page' : undefined}
+            className={navLinkClass(isExperiments)}
+          >
             Experiments
           </Link>
-          <Link to="/#methodology" className={navLinkClass(isMethodology)}>
+          <Link
+            to="/#methodology"
+            aria-current={isMethodology ? 'page' : undefined}
+            className={navLinkClass(isMethodology)}
+          >
             Methodology
           </Link>
-          <Link to="/dashboard" className={navLinkClass(isDashboard)}>
+          <Link
+            to="/dashboard"
+            aria-current={isDashboard ? 'page' : undefined}
+            className={navLinkClass(isDashboard)}
+          >
             Dashboard
           </Link>
-          <Link to="/account" className={navLinkClass(isAccount)}>
+          <Link
+            to="/account"
+            aria-current={isAccount ? 'page' : undefined}
+            className={navLinkClass(isAccount)}
+          >
             Account
           </Link>
         </nav>
@@ -121,19 +137,39 @@ export const SiteNavbar: React.FC<SiteNavbarProps> = ({ onQuickGuestLaunch }) =>
           aria-label="Mobile navigation"
           className="md:hidden border-t border-[#cdc7b5] bg-[#f5f2e9] px-5 py-4 space-y-2 text-sm font-medium"
         >
-          <Link to="/" className="block py-2 text-[#141416] hover:text-[#d94813]">
+          <Link
+            to="/"
+            aria-current={isHome ? 'page' : undefined}
+            className={`block py-2 hover:text-[#d94813] ${isHome ? 'text-[#d94813] font-semibold' : 'text-[#141416]'}`}
+          >
             Home
           </Link>
-          <Link to="/#experiments" className="block py-2 text-[#141416] hover:text-[#d94813]">
+          <Link
+            to="/#experiments"
+            aria-current={isExperiments ? 'page' : undefined}
+            className={`block py-2 hover:text-[#d94813] ${isExperiments ? 'text-[#d94813] font-semibold' : 'text-[#141416]'}`}
+          >
             Experiments
           </Link>
-          <Link to="/#methodology" className="block py-2 text-[#141416] hover:text-[#d94813]">
+          <Link
+            to="/#methodology"
+            aria-current={isMethodology ? 'page' : undefined}
+            className={`block py-2 hover:text-[#d94813] ${isMethodology ? 'text-[#d94813] font-semibold' : 'text-[#141416]'}`}
+          >
             Methodology
           </Link>
-          <Link to="/dashboard" className="block py-2 text-[#141416] hover:text-[#d94813]">
+          <Link
+            to="/dashboard"
+            aria-current={isDashboard ? 'page' : undefined}
+            className={`block py-2 hover:text-[#d94813] ${isDashboard ? 'text-[#d94813] font-semibold' : 'text-[#141416]'}`}
+          >
             Dashboard
           </Link>
-          <Link to="/account" className="block py-2 text-[#141416] hover:text-[#d94813]">
+          <Link
+            to="/account"
+            aria-current={isAccount ? 'page' : undefined}
+            className={`block py-2 hover:text-[#d94813] ${isAccount ? 'text-[#d94813] font-semibold' : 'text-[#141416]'}`}
+          >
             Account {user ? `(${user.name})` : ''}
           </Link>
           <div className="pt-2 border-t border-[#cdc7b5]">

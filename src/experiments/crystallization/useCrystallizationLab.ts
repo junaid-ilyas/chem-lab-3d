@@ -9,14 +9,55 @@ import {
   SOLUTE_PROFILES,
   calculateMaxSoluteCapacityG,
 } from '../../services/crystallizationChemistry';
+import {
+  UNKNOWN_CRYSTALLIZATIONS,
+  UnknownCrystallizationId,
+} from '../../services/unknownCrystallizations';
 import { audioEngine } from '../../services/audioEngine';
+
+function buildAlignedCrystallizationState(
+  solute: CrystallizationSolute,
+  crudeMassOverrideG?: number,
+  solventMlOverride?: number
+): CrystallizationState {
+  const profile = SOLUTE_PROFILES[solute];
+  const crudeMassG = crudeMassOverrideG ?? profile.crudeMassDefaultG;
+  const solventVolumeMl =
+    solventMlOverride ?? (solute === 'benzoic_acid' ? 55.0 : 28.0);
+  const initialTempC = INITIAL_CRYSTALLIZATION_STATE.temperatureC;
+  const pureSoluteMassG = Number(
+    ((crudeMassG * profile.initialPurityPct) / 100.0).toFixed(2)
+  );
+  const maxCapacityG = calculateMaxSoluteCapacityG(solute, initialTempC, solventVolumeMl);
+  const dissolvedSoluteG = Number(Math.min(pureSoluteMassG, maxCapacityG).toFixed(2));
+  const undissolvedSoluteG = Number(
+    Math.max(0, pureSoluteMassG - dissolvedSoluteG).toFixed(2)
+  );
+
+  return {
+    ...INITIAL_CRYSTALLIZATION_STATE,
+    solute,
+    crudeMassG,
+    solventVolumeMl,
+    dissolvedSoluteG,
+    undissolvedSoluteG,
+  };
+}
 
 export function useCrystallizationLab(isActive: boolean) {
   const filtrationTimerRef = useRef<number | null>(null);
-  const [crystallizationState, setCrystallizationState] = useState<CrystallizationState>(
-    INITIAL_CRYSTALLIZATION_STATE
+  const [crystallizationState, setCrystallizationState] = useState<CrystallizationState>(() =>
+    buildAlignedCrystallizationState(
+      INITIAL_CRYSTALLIZATION_STATE.solute,
+      INITIAL_CRYSTALLIZATION_STATE.crudeMassG,
+      INITIAL_CRYSTALLIZATION_STATE.solventVolumeMl
+    )
   );
   const [isCrystallizationDossierOpen, setIsCrystallizationDossierOpen] = useState<boolean>(false);
+  const [isUnknownMode, setIsUnknownMode] = useState<boolean>(false);
+  const [activeUnknownCrystId, setActiveUnknownCrystId] =
+    useState<UnknownCrystallizationId>('cryst_x1');
+  const [isUnknownModalOpen, setIsUnknownModalOpen] = useState<boolean>(false);
   const [beakerAnchor, setBeakerAnchor] = useState<{
     x: number;
     y: number;
@@ -24,10 +65,24 @@ export function useCrystallizationLab(isActive: boolean) {
   } | null>(null);
 
   useEffect(() => {
+    return () => {
+      if (filtrationTimerRef.current !== null) {
+        window.clearTimeout(filtrationTimerRef.current);
+        filtrationTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (!isActive) return;
 
     const interval = setInterval(() => {
       setCrystallizationState((prev) => {
+        // Freeze crystal growth, dissolution, and cooling once filtration has started or completed
+        if (prev.filtrationStatus !== 'idle') {
+          return prev;
+        }
+
         let newTemp = prev.temperatureC;
         let newSolventMl = prev.solventVolumeMl;
         let newIsIceBath = prev.isIceBathMounted;
@@ -62,9 +117,14 @@ export function useCrystallizationLab(isActive: boolean) {
         }
 
         const profile = SOLUTE_PROFILES[prev.solute];
-        const maxCapacity = (profile.solubilityCurve(newTemp) * newSolventMl) / 100.0;
+        const theoreticalPure = (prev.crudeMassG * profile.initialPurityPct) / 100.0;
+        const maxAvailablePure = Math.max(0, theoreticalPure - prev.hotFilterLossG);
+        const maxCapacity = Math.min(
+          maxAvailablePure,
+          (profile.solubilityCurve(newTemp) * newSolventMl) / 100.0
+        );
 
-        if (newUndissolved > 0 && newDissolved < maxCapacity) {
+        if (newUndissolved > 0 && newDissolved < maxCapacity - 0.01) {
           const needed = maxCapacity - newDissolved;
           const dissolveRate = Math.min(
             newUndissolved,
@@ -73,7 +133,7 @@ export function useCrystallizationLab(isActive: boolean) {
           );
           newDissolved += dissolveRate;
           newUndissolved -= dissolveRate;
-        } else if (prev.burnerIntensity !== 'off' && newDissolved > maxCapacity) {
+        } else if (prev.burnerIntensity !== 'off' && newDissolved > maxCapacity + 0.01) {
           const excess = Math.min(newDissolved - maxCapacity, 0.25);
           newDissolved -= excess;
           newUndissolved += excess;
@@ -94,11 +154,15 @@ export function useCrystallizationLab(isActive: boolean) {
 
           if (canNucleate && supersaturatedAmount > 0) {
             const growthRate = prev.coolingMode === 'ice_bath' ? 0.8 : 0.35;
-            const deltaCrystallized = Math.min(supersaturatedAmount, growthRate);
+            const remainingPureHeadroom = Math.max(0, maxAvailablePure - newCrystallized);
+            const deltaCrystallized = Math.min(
+              supersaturatedAmount,
+              growthRate,
+              remainingPureHeadroom
+            );
             newCrystallized += deltaCrystallized;
-            newDissolved -= deltaCrystallized;
+            newDissolved = Math.max(0, newDissolved - deltaCrystallized);
 
-            const theoreticalPure = (prev.crudeMassG * profile.initialPurityPct) / 100.0;
             newGrowthProgress = Math.min(1.0, newCrystallized / (theoreticalPure || 1.0));
 
             if (newGrowthProgress >= 0.3 && newProtocolStep === 3) {
@@ -138,25 +202,63 @@ export function useCrystallizationLab(isActive: boolean) {
       window.clearTimeout(filtrationTimerRef.current);
       filtrationTimerRef.current = null;
     }
-    const profile = SOLUTE_PROFILES[solute];
-    const initialSolventMl = solute === 'benzoic_acid' ? 55.0 : 28.0;
-    const initialDissolvedG = Math.min(
-      profile.crudeMassDefaultG,
-      Number(calculateMaxSoluteCapacityG(solute, 22.0, initialSolventMl).toFixed(2))
-    );
-    const initialUndissolvedG = Number(
-      Math.max(0, profile.crudeMassDefaultG - initialDissolvedG).toFixed(2)
-    );
-    setCrystallizationState({
-      ...INITIAL_CRYSTALLIZATION_STATE,
-      solute,
-      crudeMassG: profile.crudeMassDefaultG,
-      solventVolumeMl: initialSolventMl,
-      dissolvedSoluteG: initialDissolvedG,
-      undissolvedSoluteG: initialUndissolvedG,
-    });
+    setIsUnknownMode(false);
+    setCrystallizationState(buildAlignedCrystallizationState(solute));
     audioEngine.playGlassClink();
   }, []);
+
+  const handleSelectUnknownSample = useCallback(
+    (sampleId: UnknownCrystallizationId, loadToBench = false) => {
+      setActiveUnknownCrystId(sampleId);
+      if (loadToBench) {
+        if (filtrationTimerRef.current !== null) {
+          window.clearTimeout(filtrationTimerRef.current);
+          filtrationTimerRef.current = null;
+        }
+        const sample = UNKNOWN_CRYSTALLIZATIONS[sampleId];
+        setIsUnknownMode(true);
+        setCrystallizationState(
+          buildAlignedCrystallizationState(
+            sample.trueSolute,
+            sample.crudeMassG,
+            sample.initialSolventMl
+          )
+        );
+        audioEngine.playLiquidDip();
+      }
+    },
+    []
+  );
+
+  const handleToggleUnknownMode = useCallback(() => {
+    if (filtrationTimerRef.current !== null) {
+      window.clearTimeout(filtrationTimerRef.current);
+      filtrationTimerRef.current = null;
+    }
+    setIsUnknownMode((prevMode) => {
+      const nextMode = !prevMode;
+      if (nextMode) {
+        const sample = UNKNOWN_CRYSTALLIZATIONS[activeUnknownCrystId];
+        setCrystallizationState(
+          buildAlignedCrystallizationState(
+            sample.trueSolute,
+            sample.crudeMassG,
+            sample.initialSolventMl
+          )
+        );
+      } else {
+        setCrystallizationState(
+          buildAlignedCrystallizationState(
+            INITIAL_CRYSTALLIZATION_STATE.solute,
+            INITIAL_CRYSTALLIZATION_STATE.crudeMassG,
+            INITIAL_CRYSTALLIZATION_STATE.solventVolumeMl
+          )
+        );
+      }
+      return nextMode;
+    });
+    audioEngine.playGlassClink();
+  }, [activeUnknownCrystId]);
 
   const handleSetCrystallizationBurner = useCallback((intensity: 'off' | 'low' | 'high') => {
     if (intensity !== 'off' && filtrationTimerRef.current !== null) {
@@ -165,6 +267,14 @@ export function useCrystallizationLab(isActive: boolean) {
     }
     setCrystallizationState((prev) => {
       const isReheatingAfterFilter = intensity !== 'off' && prev.filtrationStatus === 'filtered';
+      const solidToRedissolveG = isReheatingAfterFilter
+        ? prev.collectedCrystalMassG > 0
+          ? prev.collectedCrystalMassG
+          : prev.crystallizedMassG
+        : intensity !== 'off' && prev.filtrationStatus === 'idle' && prev.crystallizedMassG > 0
+        ? prev.crystallizedMassG
+        : 0;
+
       return {
         ...prev,
         burnerIntensity: intensity,
@@ -173,8 +283,11 @@ export function useCrystallizationLab(isActive: boolean) {
         isWeighedOnWatchGlass: isReheatingAfterFilter ? false : prev.isWeighedOnWatchGlass,
         minTempReachedC: isReheatingAfterFilter ? prev.temperatureC : prev.minTempReachedC,
         protocolStep: isReheatingAfterFilter ? 1 : prev.protocolStep,
-        crystallizedMassG: isReheatingAfterFilter ? 0 : prev.crystallizedMassG,
-        growthProgress: isReheatingAfterFilter ? 0 : prev.growthProgress,
+        undissolvedSoluteG: Number((prev.undissolvedSoluteG + solidToRedissolveG).toFixed(2)),
+        crystallizedMassG: solidToRedissolveG > 0 ? 0 : prev.crystallizedMassG,
+        collectedCrystalMassG: isReheatingAfterFilter ? 0 : prev.collectedCrystalMassG,
+        filtrateVolumeMl: isReheatingAfterFilter ? 0 : prev.filtrateVolumeMl,
+        growthProgress: solidToRedissolveG > 0 ? 0 : prev.growthProgress,
         coolingMode: intensity !== 'off' ? 'none' : prev.coolingMode,
         isIceBathMounted: intensity !== 'off' ? false : prev.isIceBathMounted,
       };
@@ -274,14 +387,17 @@ export function useCrystallizationLab(isActive: boolean) {
   }, []);
 
   const handleWeighOnWatchGlass = useCallback(() => {
-    setCrystallizationState((prev) => ({
-      ...prev,
-      isWeighedOnWatchGlass: true,
-      collectedCrystalMassG:
-        prev.collectedCrystalMassG > 0 ? prev.collectedCrystalMassG : prev.crystallizedMassG,
-      protocolStep: 5,
-      integrityScore: Math.min(100, prev.integrityScore + 5),
-    }));
+    setCrystallizationState((prev) => {
+      if (prev.isWeighedOnWatchGlass) return prev;
+      return {
+        ...prev,
+        isWeighedOnWatchGlass: true,
+        collectedCrystalMassG:
+          prev.collectedCrystalMassG > 0 ? prev.collectedCrystalMassG : prev.crystallizedMassG,
+        protocolStep: 5,
+        integrityScore: Math.min(100, prev.integrityScore + 5),
+      };
+    });
     audioEngine.playSuccessChime();
   }, []);
 
@@ -290,14 +406,37 @@ export function useCrystallizationLab(isActive: boolean) {
       window.clearTimeout(filtrationTimerRef.current);
       filtrationTimerRef.current = null;
     }
-    setCrystallizationState(INITIAL_CRYSTALLIZATION_STATE);
+    if (isUnknownMode) {
+      const sample = UNKNOWN_CRYSTALLIZATIONS[activeUnknownCrystId];
+      setCrystallizationState(
+        buildAlignedCrystallizationState(
+          sample.trueSolute,
+          sample.crudeMassG,
+          sample.initialSolventMl
+        )
+      );
+    } else {
+      setCrystallizationState(
+        buildAlignedCrystallizationState(
+          INITIAL_CRYSTALLIZATION_STATE.solute,
+          INITIAL_CRYSTALLIZATION_STATE.crudeMassG,
+          INITIAL_CRYSTALLIZATION_STATE.solventVolumeMl
+        )
+      );
+    }
     audioEngine.playGlassClink();
-  }, []);
+  }, [isUnknownMode, activeUnknownCrystId]);
 
   return {
     crystallizationState,
     isCrystallizationDossierOpen,
     setIsCrystallizationDossierOpen,
+    isUnknownMode,
+    activeUnknownCrystId,
+    isUnknownModalOpen,
+    setIsUnknownModalOpen,
+    handleToggleUnknownMode,
+    handleSelectUnknownSample,
     beakerAnchor,
     setBeakerAnchor,
     handleSelectCrystallizationSolute,

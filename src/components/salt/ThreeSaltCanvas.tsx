@@ -10,6 +10,11 @@ import {
   isSlotLivePreviewed,
   isSlotSettling,
 } from '../../services/rigPlacementAnimator';
+import {
+  attachWebGLContextHandlers,
+  detectSoftwareWebGL,
+  disposeObject3DTree,
+} from '../../services/threeSceneKit';
 import { Hand, RotateCcw, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 export type SaltCameraPreset = 'overview' | 'rack' | 'burner';
@@ -165,15 +170,7 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     if (!container) return;
 
     // Detect software WebGL (SwiftShader / llvmpipe / WARP) for adaptive render pacing
-    const isSoftwareGl = (() => {
-      const probe = document.createElement('canvas').getContext('webgl2');
-      if (!probe) return true;
-      const ext = probe.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : probe.RENDERER;
-      const gpu = String(probe.getParameter(param));
-      probe.getExtension('WEBGL_lose_context')?.loseContext();
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    })();
+    const isSoftwareGl = detectSoftwareWebGL();
 
     // 1. Scene setup
     const scene = new THREE.Scene();
@@ -950,12 +947,12 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       if (typeof MessageChannel !== 'undefined') {
         const mc = new MessageChannel();
         mc.port1.onmessage = () => {
-          if (!isDisposed) cb();
+          if (!isDisposed && isLoopActive) cb();
         };
         mc.port2.postMessage(null);
       } else {
-        setTimeout(() => {
-          if (!isDisposed) cb();
+        animId = window.setTimeout(() => {
+          if (!isDisposed && isLoopActive) cb();
         }, 16);
       }
     };
@@ -1355,6 +1352,22 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       }
     };
 
+    const detachContextHandlers = attachWebGLContextHandlers(
+      renderer.domElement,
+      () => {
+        isLoopActive = false;
+        cancelAnimationFrame(animId);
+        clearTimeout(animId);
+      },
+      () => {
+        if (!isDisposed && !document.hidden && !isLoopActive) {
+          isLoopActive = true;
+          clock.getDelta();
+          animId = requestAnimationFrame(animate);
+        }
+      }
+    );
+
     if (isLoopActive) {
       animId = requestAnimationFrame(animate);
     }
@@ -1367,6 +1380,7 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       } else if (!visible && isLoopActive) {
         isLoopActive = false;
         cancelAnimationFrame(animId);
+        clearTimeout(animId);
       }
     });
 
@@ -1386,7 +1400,9 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       isDisposed = true;
       isLoopActive = false;
       unsubscribeVisibility();
+      detachContextHandlers();
       cancelAnimationFrame(animId);
+      clearTimeout(animId);
       resizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -1395,17 +1411,8 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       controls.removeEventListener('start', handleControlsStart);
       controls.dispose();
 
-      // Dispose all scene geometries & materials to prevent GPU memory leaks
-      scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
-          obj.geometry?.dispose();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m?.dispose());
-          } else {
-            obj.material?.dispose();
-          }
-        }
-      });
+      // Dispose all scene geometries, materials, and textures to prevent GPU memory leaks
+      disposeObject3DTree(scene);
 
       renderer.dispose();
       if (container && renderer.domElement.parentNode === container) {

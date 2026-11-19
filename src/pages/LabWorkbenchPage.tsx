@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { ArrowRight, ChevronRight, Loader2, X } from 'lucide-react';
 import { ApparatusCatalog } from '../components/ApparatusCatalog';
+import { CanvasErrorBoundary } from '../components/CanvasErrorBoundary';
 import { LabHeader } from '../components/LabHeader';
 import { ModalDialog } from '../components/ModalDialog';
 import { RigStatusBanner } from '../components/RigStatusBanner';
@@ -33,6 +34,7 @@ const WorkspaceFallback: React.FC = () => (
 );
 
 interface RouteShellProps {
+  experiment: ExperimentType;
   isApparatusBuilder: boolean;
   apparatusBuilder: ApparatusBuilderController;
   isMuted: boolean;
@@ -41,6 +43,7 @@ interface RouteShellProps {
   onSaveSnapshot: (snapshot: LabRunPayload) => void;
   onToggleApparatusBuilder: () => void;
   onOpenApparatusDrawer: () => void;
+  onCloseApparatusDrawer: () => void;
   onToggleMute: () => void;
 }
 
@@ -74,6 +77,7 @@ function LabBreadcrumbBar({ experimentId }: { experimentId: ExperimentType }) {
 }
 
 const TitrationRouteShell: React.FC<RouteShellProps> = ({
+  experiment,
   isApparatusBuilder,
   apparatusBuilder,
   isMuted,
@@ -82,6 +86,7 @@ const TitrationRouteShell: React.FC<RouteShellProps> = ({
   onSaveSnapshot,
   onToggleApparatusBuilder,
   onOpenApparatusDrawer,
+  onCloseApparatusDrawer,
   onToggleMute,
 }) => {
   const lab = useTitrationLab();
@@ -136,20 +141,29 @@ const TitrationRouteShell: React.FC<RouteShellProps> = ({
         onOpenDossier={() => lab.setIsDossierOpen(true)}
       />
       <LabBreadcrumbBar experimentId="titration" />
-      <Suspense fallback={<WorkspaceFallback />}>
-        <TitrationWorkspace
-          lab={lab}
-          apparatusDrawer={<ApparatusCatalog isOpen={isApparatusBuilder} builder={apparatusBuilder} />}
-          rigBanner={<RigStatusBanner builder={apparatusBuilder} onOpenDrawer={onOpenApparatusDrawer} />}
-          stagedIds={apparatusBuilder.mode === 'build_rig' ? apparatusBuilder.stagedIds : undefined}
-          isRigReady={apparatusBuilder.readyCheck.ready}
-        />
-      </Suspense>
+      <CanvasErrorBoundary experiment={experiment}>
+        <Suspense fallback={<WorkspaceFallback />}>
+          <TitrationWorkspace
+            lab={lab}
+            apparatusDrawer={
+              <ApparatusCatalog
+                isOpen={isApparatusBuilder}
+                builder={apparatusBuilder}
+                onClose={onCloseApparatusDrawer}
+              />
+            }
+            rigBanner={<RigStatusBanner builder={apparatusBuilder} onOpenDrawer={onOpenApparatusDrawer} />}
+            stagedIds={apparatusBuilder.mode === 'build_rig' ? apparatusBuilder.stagedIds : undefined}
+            isRigReady={apparatusBuilder.readyCheck.ready}
+          />
+        </Suspense>
+      </CanvasErrorBoundary>
     </>
   );
 };
 
 const SaltRouteShell: React.FC<RouteShellProps> = ({
+  experiment,
   isApparatusBuilder,
   apparatusBuilder,
   isMuted,
@@ -158,6 +172,7 @@ const SaltRouteShell: React.FC<RouteShellProps> = ({
   onSaveSnapshot,
   onToggleApparatusBuilder,
   onOpenApparatusDrawer,
+  onCloseApparatusDrawer,
   onToggleMute,
 }) => {
   const lab = useSaltAnalysisLab();
@@ -208,19 +223,29 @@ const SaltRouteShell: React.FC<RouteShellProps> = ({
         onOpenDossier={noop}
       />
       <LabBreadcrumbBar experimentId="salt" />
-      <Suspense fallback={<WorkspaceFallback />}>
-        <SaltWorkspace
-          lab={lab}
-          apparatusDrawer={<ApparatusCatalog isOpen={isApparatusBuilder} builder={apparatusBuilder} />}
-          rigBanner={<RigStatusBanner builder={apparatusBuilder} onOpenDrawer={onOpenApparatusDrawer} />}
-          stagedIds={apparatusBuilder.mode === 'build_rig' ? apparatusBuilder.stagedIds : undefined}
-        />
-      </Suspense>
+      <CanvasErrorBoundary experiment={experiment}>
+        <Suspense fallback={<WorkspaceFallback />}>
+          <SaltWorkspace
+            lab={lab}
+            apparatusDrawer={
+              <ApparatusCatalog
+                isOpen={isApparatusBuilder}
+                builder={apparatusBuilder}
+                onClose={onCloseApparatusDrawer}
+              />
+            }
+            rigBanner={<RigStatusBanner builder={apparatusBuilder} onOpenDrawer={onOpenApparatusDrawer} />}
+            stagedIds={apparatusBuilder.mode === 'build_rig' ? apparatusBuilder.stagedIds : undefined}
+            isRigReady={apparatusBuilder.readyCheck.ready}
+          />
+        </Suspense>
+      </CanvasErrorBoundary>
     </>
   );
 };
 
 const CrystallizationRouteShell: React.FC<RouteShellProps> = ({
+  experiment,
   isApparatusBuilder,
   apparatusBuilder,
   isMuted,
@@ -229,6 +254,7 @@ const CrystallizationRouteShell: React.FC<RouteShellProps> = ({
   onSaveSnapshot,
   onToggleApparatusBuilder,
   onOpenApparatusDrawer,
+  onCloseApparatusDrawer,
   onToggleMute,
 }) => {
   const lab = useCrystallizationLab(true);
@@ -277,19 +303,29 @@ const CrystallizationRouteShell: React.FC<RouteShellProps> = ({
         onOpenDossier={noop}
       />
       <LabBreadcrumbBar experimentId="crystallization" />
-      <Suspense fallback={<WorkspaceFallback />}>
-        <CrystallizationWorkspace
-          lab={lab}
-          apparatusDrawer={<ApparatusCatalog isOpen={isApparatusBuilder} builder={apparatusBuilder} />}
-          rigBanner={<RigStatusBanner builder={apparatusBuilder} onOpenDrawer={onOpenApparatusDrawer} />}
-          stagedIds={apparatusBuilder.mode === 'build_rig' ? apparatusBuilder.stagedIds : undefined}
-        />
-      </Suspense>
+      <CanvasErrorBoundary experiment={experiment}>
+        <Suspense fallback={<WorkspaceFallback />}>
+          <CrystallizationWorkspace
+            lab={lab}
+            apparatusDrawer={
+              <ApparatusCatalog
+                isOpen={isApparatusBuilder}
+                builder={apparatusBuilder}
+                onClose={onCloseApparatusDrawer}
+              />
+            }
+            rigBanner={<RigStatusBanner builder={apparatusBuilder} onOpenDrawer={onOpenApparatusDrawer} />}
+            stagedIds={apparatusBuilder.mode === 'build_rig' ? apparatusBuilder.stagedIds : undefined}
+            isRigReady={apparatusBuilder.readyCheck.ready}
+          />
+        </Suspense>
+      </CanvasErrorBoundary>
     </>
   );
 };
 
 const DistillationRouteShell: React.FC<RouteShellProps> = ({
+  experiment,
   isApparatusBuilder,
   apparatusBuilder,
   isMuted,
@@ -298,6 +334,7 @@ const DistillationRouteShell: React.FC<RouteShellProps> = ({
   onSaveSnapshot,
   onToggleApparatusBuilder,
   onOpenApparatusDrawer,
+  onCloseApparatusDrawer,
   onToggleMute,
 }) => {
   const lab = useDistillationLab(true);
@@ -346,14 +383,23 @@ const DistillationRouteShell: React.FC<RouteShellProps> = ({
         onOpenDossier={noop}
       />
       <LabBreadcrumbBar experimentId="distillation" />
-      <Suspense fallback={<WorkspaceFallback />}>
-        <DistillationWorkspace
-          lab={lab}
-          apparatusDrawer={<ApparatusCatalog isOpen={isApparatusBuilder} builder={apparatusBuilder} />}
-          rigBanner={<RigStatusBanner builder={apparatusBuilder} onOpenDrawer={onOpenApparatusDrawer} />}
-          stagedIds={apparatusBuilder.mode === 'build_rig' ? apparatusBuilder.stagedIds : undefined}
-        />
-      </Suspense>
+      <CanvasErrorBoundary experiment={experiment}>
+        <Suspense fallback={<WorkspaceFallback />}>
+          <DistillationWorkspace
+            lab={lab}
+            apparatusDrawer={
+              <ApparatusCatalog
+                isOpen={isApparatusBuilder}
+                builder={apparatusBuilder}
+                onClose={onCloseApparatusDrawer}
+              />
+            }
+            rigBanner={<RigStatusBanner builder={apparatusBuilder} onOpenDrawer={onOpenApparatusDrawer} />}
+            stagedIds={apparatusBuilder.mode === 'build_rig' ? apparatusBuilder.stagedIds : undefined}
+            isRigReady={apparatusBuilder.readyCheck.ready}
+          />
+        </Suspense>
+      </CanvasErrorBoundary>
     </>
   );
 };
@@ -464,6 +510,7 @@ export const LabWorkbenchPage: React.FC = () => {
   };
 
   const commonProps: RouteShellProps = {
+    experiment: activeExperiment,
     isApparatusBuilder,
     apparatusBuilder,
     isMuted,
@@ -472,6 +519,7 @@ export const LabWorkbenchPage: React.FC = () => {
     onSaveSnapshot: handleSaveSnapshot,
     onToggleApparatusBuilder: () => setIsApparatusBuilder((prev) => !prev),
     onOpenApparatusDrawer: () => setIsApparatusBuilder(true),
+    onCloseApparatusDrawer: () => setIsApparatusBuilder(false),
     onToggleMute: handleToggleMute,
   };
 

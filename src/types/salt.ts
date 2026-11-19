@@ -21,6 +21,7 @@ export type ReagentType =
   | 'NaOH'
   | 'NH4OH'
   | 'Dil_HCl'
+  | 'Dil_H2SO4'
   | 'BaCl2'
   | 'AgNO3';
 
@@ -65,6 +66,7 @@ export interface TestTubeState {
   precipitate: PrecipitateInfo | null;
   hasEffervescence?: boolean;
   effervescenceGas?: string;
+  carbonateConsumed?: boolean;
   addedReagents: Array<{ reagent: ReagentType; mode: ReagentAdditionMode }>;
   isFlameActive: boolean;
   hasFlameTested?: boolean;
@@ -98,5 +100,6 @@ export interface SaltAnalysisState {
   lastReactionNote?: string;
   wandCoatedCation?: CationType | null;
   wandCoatedColor?: string | null;
+  wandCoatedTubeIndex?: number | null;
   wandState?: 'resting' | 'dragging' | 'dipped' | 'in_flame';
 }

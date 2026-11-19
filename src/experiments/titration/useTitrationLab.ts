@@ -22,6 +22,17 @@ export function useTitrationLab() {
   const [integrityScore, setIntegrityScore] = useState<number>(100);
   const [buretteAnchor, setBuretteAnchor] = useState<BuretteAnchor | null>(null);
   const hasTriggeredChime = useRef(false);
+  const lastDispensedRef = useRef(0);
+  const unstirredVolumeAccRef = useRef(0);
+  const parallaxVolumeAccRef = useRef(0);
+  const parallaxExcursionPenalizedRef = useRef(false);
+
+  const resetPedagogicalRefs = useCallback(() => {
+    lastDispensedRef.current = 0;
+    unstirredVolumeAccRef.current = 0;
+    parallaxVolumeAccRef.current = 0;
+    parallaxExcursionPenalizedRef.current = false;
+  }, []);
 
   const [titrationState, setTitrationState] = useState<TitrationState>({
     acidType: 'hydrochloric_acid',
@@ -57,8 +68,71 @@ export function useTitrationLab() {
     ((titrationState.acidVolume * titrationState.acidConcentration) / titrationState.baseConcentration).toFixed(2)
   );
 
+  // Protocol Step 3 (DROPWISE ENDPOINT LEVELING) when approaching equivalence dropwise
+  useEffect(() => {
+    if (currentStep >= 3) return;
+    if (
+      labMode !== 'unknown_challenge' &&
+      titrationState.dispensedVolume >= currentEquivalenceVolume - 3.0 &&
+      titrationState.dispensedVolume < currentEquivalenceVolume - 0.25 &&
+      (titrationState.flowMode === 'DROPWISE' ||
+        titrationState.hasHangingHalfDrop ||
+        titrationState.usedHalfDropTechnique)
+    ) {
+      setCurrentStep(3);
+    }
+  }, [
+    labMode,
+    currentStep,
+    titrationState.dispensedVolume,
+    titrationState.flowMode,
+    titrationState.hasHangingHalfDrop,
+    titrationState.usedHalfDropTechnique,
+    currentEquivalenceVolume,
+  ]);
+
+  // Pedagogical integrity impact for unstirred dispensing or excessive parallax viewing angle
+  useEffect(() => {
+    const delta = titrationState.dispensedVolume - lastDispensedRef.current;
+    lastDispensedRef.current = titrationState.dispensedVolume;
+    if (delta <= 0) return;
+
+    let penalty = 0;
+
+    if (!titrationState.isStirring) {
+      unstirredVolumeAccRef.current += delta;
+      const units = Math.floor(unstirredVolumeAccRef.current / 1.0);
+      if (units > 0) {
+        unstirredVolumeAccRef.current -= units * 1.0;
+        penalty += units * 2;
+      }
+    }
+
+    const angle = Math.abs(titrationState.viewingAngle ?? 0);
+    const hasExcessiveParallax =
+      angle > 15 || (titrationState.isEyeLevelAligned === false && angle > 2.5);
+    if (hasExcessiveParallax) {
+      parallaxVolumeAccRef.current += delta;
+      const units = Math.floor(parallaxVolumeAccRef.current / 2.0);
+      if (units > 0) {
+        parallaxVolumeAccRef.current -= units * 2.0;
+        penalty += units * 2;
+      }
+    }
+
+    if (penalty > 0) {
+      setIntegrityScore((prev) => Math.max(0, Math.min(100, prev - penalty)));
+    }
+  }, [
+    titrationState.dispensedVolume,
+    titrationState.isStirring,
+    titrationState.viewingAngle,
+    titrationState.isEyeLevelAligned,
+  ]);
+
   // Endpoint detection & celebration
   useEffect(() => {
+    if (labMode === 'unknown_challenge') return;
     if (
       titrationState.dispensedVolume >= currentEquivalenceVolume - 0.25 &&
       titrationState.dispensedVolume <= currentEquivalenceVolume + 0.25 &&
@@ -74,7 +148,7 @@ export function useTitrationLab() {
       });
       setCurrentStep(4);
     }
-  }, [titrationState.dispensedVolume, currentEquivalenceVolume]);
+  }, [labMode, titrationState.dispensedVolume, currentEquivalenceVolume]);
 
   const [titrationHistory, setTitrationHistory] = useState<Array<{ volumeMl: number; ph: number }>>([]);
 
@@ -103,7 +177,7 @@ export function useTitrationLab() {
         if (prev.flowMode === 'CLOSED' || prev.dispensedVolume >= 50.0) {
           return { ...prev, flowMode: 'CLOSED' };
         }
-        const nextDispensed = Math.min(50.0, Number((prev.dispensedVolume + increment).toFixed(2)));
+        const nextDispensed = Math.min(50.0, Number((prev.dispensedVolume + increment).toFixed(3)));
         audioEngine.playDropPlink();
         return {
           ...prev,
@@ -115,17 +189,30 @@ export function useTitrationLab() {
     return () => clearInterval(timer);
   }, [titrationState.flowMode]);
 
-  const handleAddVolume = useCallback((amount: number) => {
-    setTitrationState((prev) => {
-      if (prev.dispensedVolume >= 50.0) return prev;
-      const nextDispensed = Math.min(50.0, Number((prev.dispensedVolume + amount).toFixed(2)));
-      audioEngine.playDropPlink();
-      return {
-        ...prev,
-        dispensedVolume: nextDispensed,
-      };
-    });
-  }, []);
+  const handleAddVolume = useCallback(
+    (amount: number) => {
+      setTitrationState((prev) => {
+        if (prev.dispensedVolume >= 50.0) return prev;
+        const nextDispensed = Math.min(50.0, Number((prev.dispensedVolume + amount).toFixed(3)));
+        audioEngine.playDropPlink();
+        return {
+          ...prev,
+          dispensedVolume: nextDispensed,
+        };
+      });
+      if (currentStep === 1) {
+        setCurrentStep(2);
+      } else if (
+        currentStep === 2 &&
+        amount <= 0.1 &&
+        labMode !== 'unknown_challenge' &&
+        titrationState.dispensedVolume + amount >= currentEquivalenceVolume - 3.0
+      ) {
+        setCurrentStep(3);
+      }
+    },
+    [currentStep, labMode, titrationState.dispensedVolume, currentEquivalenceVolume]
+  );
 
   const handleSetFlowMode = useCallback(
     (mode: FlowMode) => {
@@ -138,36 +225,58 @@ export function useTitrationLab() {
       }));
       if (mode !== 'CLOSED' && currentStep === 1) {
         setCurrentStep(2);
+      } else if (
+        mode === 'DROPWISE' &&
+        currentStep === 2 &&
+        titrationState.dispensedVolume > 0 &&
+        (labMode === 'unknown_challenge' ||
+          titrationState.dispensedVolume >= currentEquivalenceVolume - 3.0)
+      ) {
+        setCurrentStep(3);
       }
     },
-    [currentStep]
+    [currentStep, labMode, titrationState.dispensedVolume, currentEquivalenceVolume]
   );
 
   const handleHangHalfDrop = useCallback(() => {
     if (titrationState.hasHangingHalfDrop || titrationState.dispensedVolume >= 50.0) return;
     audioEngine.playStopcockClick();
-    setTitrationState((prev) => {
-      const nextDispensed = Math.min(50.0, Number((prev.dispensedVolume + 0.025).toFixed(3)));
-      return {
-        ...prev,
-        flowMode: 'CLOSED',
-        dispensedVolume: nextDispensed,
-        hasHangingHalfDrop: true,
-      };
-    });
+    setTitrationState((prev) => ({
+      ...prev,
+      flowMode: 'CLOSED',
+      stopcockAngle: 0,
+      hasHangingHalfDrop: true,
+    }));
     if (currentStep === 1) {
       setCurrentStep(2);
+    } else if (
+      currentStep === 2 &&
+      (labMode === 'unknown_challenge'
+        ? titrationState.dispensedVolume > 0
+        : titrationState.dispensedVolume >= currentEquivalenceVolume - 3.0)
+    ) {
+      setCurrentStep(3);
     }
-  }, [titrationState.hasHangingHalfDrop, titrationState.dispensedVolume, currentStep]);
+  }, [
+    titrationState.hasHangingHalfDrop,
+    titrationState.dispensedVolume,
+    currentStep,
+    labMode,
+    currentEquivalenceVolume,
+  ]);
 
   const handleTouchOffHalfDrop = useCallback(() => {
     if (!titrationState.hasHangingHalfDrop) return;
     audioEngine.playDropPlink();
-    setTitrationState((prev) => ({
-      ...prev,
-      hasHangingHalfDrop: false,
-      usedHalfDropTechnique: true,
-    }));
+    setTitrationState((prev) => {
+      const nextDispensed = Math.min(50.0, Number((prev.dispensedVolume + 0.025).toFixed(3)));
+      return {
+        ...prev,
+        dispensedVolume: nextDispensed,
+        hasHangingHalfDrop: false,
+        usedHalfDropTechnique: true,
+      };
+    });
   }, [titrationState.hasHangingHalfDrop]);
 
   const handleSelectAcid = useCallback(
@@ -175,6 +284,7 @@ export function useTitrationLab() {
       if (titrationState.acidType === type) return;
       audioEngine.playGlassClink();
       hasTriggeredChime.current = false;
+      resetPedagogicalRefs();
       setTitrationState((prev) => ({
         ...prev,
         acidType: type,
@@ -187,7 +297,7 @@ export function useTitrationLab() {
       setCurrentStep(1);
       setIntegrityScore(100);
     },
-    [titrationState.acidType]
+    [titrationState.acidType, resetPedagogicalRefs]
   );
 
   const handleSetIndicator = useCallback((indicator: IndicatorType) => {
@@ -202,6 +312,7 @@ export function useTitrationLab() {
     (mode: LabMode) => {
       audioEngine.playGlassClink();
       hasTriggeredChime.current = false;
+      resetPedagogicalRefs();
       setLabMode(mode);
 
       if (mode === 'unknown_challenge') {
@@ -237,23 +348,44 @@ export function useTitrationLab() {
       setCurrentStep(1);
       setIntegrityScore(100);
     },
-    [activeUnknownId]
+    [activeUnknownId, resetPedagogicalRefs]
   );
 
-  const handleApplyUnknownSample = useCallback((sampleId: UnknownSampleId) => {
+  const handleApplyUnknownSample = useCallback(
+    (sampleId: UnknownSampleId) => {
+      audioEngine.playGlassClink();
+      hasTriggeredChime.current = false;
+      resetPedagogicalRefs();
+      setActiveUnknownId(sampleId);
+      setLabMode('unknown_challenge');
+
+      const sample = UNKNOWN_SAMPLES[sampleId];
+      setTitrationState((prev) => ({
+        ...prev,
+        labMode: 'unknown_challenge',
+        activeUnknownId: sampleId,
+        acidType: sample.acidType,
+        acidVolume: sample.sampleVolumeMl,
+        acidConcentration: sample.trueConcentrationM,
+        dispensedVolume: 0.0,
+        flowMode: 'CLOSED',
+        stopcockAngle: 0,
+        hasHangingHalfDrop: false,
+        usedHalfDropTechnique: false,
+        isUnknownSubmitted: false,
+      }));
+      setCurrentStep(1);
+      setIntegrityScore(100);
+    },
+    [resetPedagogicalRefs]
+  );
+
+  const handleReset = useCallback(() => {
     audioEngine.playGlassClink();
     hasTriggeredChime.current = false;
-    setActiveUnknownId(sampleId);
-    setLabMode('unknown_challenge');
-
-    const sample = UNKNOWN_SAMPLES[sampleId];
+    resetPedagogicalRefs();
     setTitrationState((prev) => ({
       ...prev,
-      labMode: 'unknown_challenge',
-      activeUnknownId: sampleId,
-      acidType: sample.acidType,
-      acidVolume: sample.sampleVolumeMl,
-      acidConcentration: sample.trueConcentrationM,
       dispensedVolume: 0.0,
       flowMode: 'CLOSED',
       stopcockAngle: 0,
@@ -263,22 +395,7 @@ export function useTitrationLab() {
     }));
     setCurrentStep(1);
     setIntegrityScore(100);
-  }, []);
-
-  const handleReset = useCallback(() => {
-    audioEngine.playGlassClink();
-    hasTriggeredChime.current = false;
-    setTitrationState((prev) => ({
-      ...prev,
-      dispensedVolume: 0.0,
-      flowMode: 'CLOSED',
-      stopcockAngle: 0,
-      hasHangingHalfDrop: false,
-      usedHalfDropTechnique: false,
-    }));
-    setCurrentStep(1);
-    setIntegrityScore(100);
-  }, []);
+  }, [resetPedagogicalRefs]);
 
   const handleToggleStirrer = useCallback(() => {
     audioEngine.playStopcockClick();
@@ -304,6 +421,15 @@ export function useTitrationLab() {
   }, []);
 
   const handleEyeLevelChange = useCallback((angle: number, isAligned: boolean) => {
+    if (Math.abs(angle) > 15) {
+      if (!parallaxExcursionPenalizedRef.current) {
+        parallaxExcursionPenalizedRef.current = true;
+        setIntegrityScore((prev) => Math.max(0, Math.min(100, prev - 2)));
+      }
+    } else {
+      parallaxExcursionPenalizedRef.current = false;
+    }
+
     setTitrationState((prev) => {
       if (prev.viewingAngle === angle && prev.isEyeLevelAligned === isAligned) {
         return prev;

@@ -38,6 +38,13 @@ const liveDragState: LiveApparatusDragState = {
 const activeSettlingUntil = new Map<string, number>();
 const listeners = new Set<() => void>();
 
+let viewportResizeEpoch = 0;
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', () => {
+    viewportResizeEpoch++;
+  });
+}
+
 function notifyListeners() {
   for (const fn of listeners) fn();
 }
@@ -190,6 +197,11 @@ export function createRigPlacementAnimator(options?: {
   const _proj = new THREE.Vector3();
   const _cursorWorld = new THREE.Vector3();
 
+  let cachedRect: DOMRect | null = null;
+  let cachedRectEl: HTMLElement | null = null;
+  let cachedResizeEpoch = -1;
+  let prevNow = 0;
+
   function getOrCreateSlotTrack(id: string): SlotTrack {
     let t = slotTracks.get(id);
     if (!t) {
@@ -229,6 +241,9 @@ export function createRigPlacementAnimator(options?: {
     },
 
     apply(targets, camera, domElement, now = performance.now()) {
+      const deltaSec = prevNow > 0 ? Math.min(Math.max((now - prevNow) / 1000, 0), 0.1) : 1 / 60;
+      prevNow = now;
+
       for (const item of targets) {
         if (!item) continue;
 
@@ -268,10 +283,27 @@ export function createRigPlacementAnimator(options?: {
         const livePreview = isSlotLivePreviewed(slot.id);
 
         if (livePreview && anyVisible && camera && domElement) {
-          const rect = domElement.getBoundingClientRect();
+          if (
+            !cachedRect ||
+            cachedRectEl !== domElement ||
+            cachedResizeEpoch !== viewportResizeEpoch ||
+            !track.wasLiveDragging
+          ) {
+            cachedRect = domElement.getBoundingClientRect();
+            cachedRectEl = domElement;
+            cachedResizeEpoch = viewportResizeEpoch;
+          }
+          const rect = cachedRect;
           if (rect.width > 0 && rect.height > 0) {
             _anchorWorld.set(slot.anchor[0], slot.anchor[1], slot.anchor[2]);
             _proj.copy(_anchorWorld).project(camera);
+            if (_proj.z > 1) {
+              if (liveDragState.socket !== null) {
+                liveDragState.socket = null;
+                notifyListeners();
+              }
+              continue;
+            }
 
             const socketLocalX = (_proj.x * 0.5 + 0.5) * rect.width;
             const socketLocalY = (-_proj.y * 0.5 + 0.5) * rect.height;
@@ -313,10 +345,10 @@ export function createRigPlacementAnimator(options?: {
               track.dragOffset.y = targetDy;
               track.dragOffset.z = targetDz;
             } else {
-              const alpha = snapped ? 0.38 : 0.48;
-              track.dragOffset.x += (targetDx - track.dragOffset.x) * alpha;
-              track.dragOffset.y += (targetDy - track.dragOffset.y) * alpha;
-              track.dragOffset.z += (targetDz - track.dragOffset.z) * alpha;
+              const lambda = snapped ? 28 : 38;
+              track.dragOffset.x = THREE.MathUtils.damp(track.dragOffset.x, targetDx, lambda, deltaSec);
+              track.dragOffset.y = THREE.MathUtils.damp(track.dragOffset.y, targetDy, lambda, deltaSec);
+              track.dragOffset.z = THREE.MathUtils.damp(track.dragOffset.z, targetDz, lambda, deltaSec);
             }
 
             if (snapped && !track.wasSnapped) {
@@ -343,8 +375,7 @@ export function createRigPlacementAnimator(options?: {
               !prevSocket ||
               prevSocket.snapped !== snapped ||
               Math.abs(prevSocket.clientX - socketClientX) > 0.5 ||
-              Math.abs(prevSocket.clientY - socketClientY) > 0.5 ||
-              Math.abs(prevSocket.distancePx - distPx) > 1;
+              Math.abs(prevSocket.clientY - socketClientY) > 0.5;
 
             liveDragState.socket = {
               clientX: socketClientX,

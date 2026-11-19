@@ -7,7 +7,7 @@ import {
   SALT_PRESETS,
   SaltPreset,
 } from '../../services/saltChemistry';
-import { CheckCircle2, Clock, Flame, ChevronDown, ChevronUp, Beaker, RotateCcw } from 'lucide-react';
+import { CheckCircle2, Clock, Flame, ChevronDown, ChevronUp, Beaker, RotateCcw, PanelRightOpen, X } from 'lucide-react';
 
 interface SaltSidebarProps {
   currentStep: number;
@@ -42,17 +42,55 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
 }) => {
   const [isPresetsExpanded, setIsPresetsExpanded] = useState(false);
   const [isFlameGuideExpanded, setIsFlameGuideExpanded] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   const activeTube = tubes[activeTubeIndex] || tubes[0];
   const isActiveTubeMaskedUnknown = isUnknownMode && activeTubeIndex === 0;
 
   return (
-    <aside className="lab-panel-contain w-84 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex flex-col p-3.5 shrink-0 overflow-y-auto space-y-3.5 text-neutral-900">
-      {/* 1. Header & Step Segments */}
-      <div>
-        <div className="text-[10px] font-mono uppercase tracking-wider text-neutral-600 font-bold">
-          LABORATORY PROTOCOL · STEP 0{currentStep}/04
-        </div>
+    <>
+      {!mobileOpen && (
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          aria-label="Open laboratory protocol sidebar"
+          aria-expanded={false}
+          className="lg:hidden absolute top-1/2 -translate-y-1/2 right-0 z-20 flex items-center gap-1 px-2 py-2.5 rounded-l-lg border border-r-0 border-[#cdc7b5] bg-[#eae5d8]/95 hover:bg-[#ded8c7] text-neutral-900 shadow-md font-mono text-[10px] font-bold uppercase tracking-wider transition-colors"
+        >
+          <PanelRightOpen className="w-3.5 h-3.5 text-[#d94813]" />
+          <span className="hidden sm:inline">Protocol</span>
+        </button>
+      )}
+
+      {mobileOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileOpen(false)}
+          className="lg:hidden absolute inset-0 z-20 bg-black/25 backdrop-blur-[1px]"
+        />
+      )}
+
+      <aside
+        aria-label="Laboratory protocol sidebar"
+        className={`lab-panel-contain ${
+          mobileOpen ? 'flex' : 'hidden'
+        } lg:flex absolute lg:static inset-y-0 right-0 z-30 w-full max-w-80 lg:w-84 lg:max-w-none bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex-col p-3.5 shrink-0 overflow-y-auto space-y-3.5 text-neutral-900 shadow-2xl lg:shadow-none`}
+      >
+        {/* 1. Header & Step Segments */}
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-neutral-600 font-bold">
+              LABORATORY PROTOCOL · STEP 0{currentStep}/04
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close laboratory protocol sidebar"
+              className="lg:hidden p-1 rounded border border-[#cdc7b5] bg-[#f5f2e9] hover:bg-[#ded8c7] text-neutral-700 hover:text-neutral-950 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
         {/* 4 Segment Progress Bars */}
         <div className="grid grid-cols-4 gap-1.5 my-1.5">
@@ -404,6 +442,7 @@ export const SaltSidebar: React.FC<SaltSidebarProps> = ({
           </span>
         </div>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 };
