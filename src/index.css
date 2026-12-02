@@ -36,6 +36,26 @@
 /* Isolate layout/style/paint recalculations inside telemetry sidebars */
 .lab-panel-contain {
   contain: layout style paint;
+  scrollbar-color: #b7ad96 #eae5d8;
+  scrollbar-width: thin;
+}
+
+.lab-panel-contain::-webkit-scrollbar {
+  width: 8px;
+}
+
+.lab-panel-contain::-webkit-scrollbar-track {
+  background: #eae5d8;
+}
+
+.lab-panel-contain::-webkit-scrollbar-thumb {
+  background: #b7ad96;
+  border: 2px solid #eae5d8;
+  border-radius: 999px;
+}
+
+.lab-panel-contain::-webkit-scrollbar-thumb:hover {
+  background: #8f8268;
 }
 
 /* Screen-reader-only utility that remains in the accessibility tree */
