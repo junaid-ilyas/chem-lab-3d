@@ -152,33 +152,35 @@ export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
       </div>
 
       {/* Right: High-Contrast Spectroscopic Wavelength & Ion Readout Box + Reset */}
-      <div className="flex items-center gap-2 ml-3">
-        <div className="w-60 bg-[#141416] text-white flex flex-col justify-center px-4 py-1.5 rounded-lg shadow-inner h-full">
-          <div className="text-right">
-            <div className="text-2xl font-mono font-black tracking-tight text-white flex items-baseline justify-end gap-1 tabular-nums">
-              {isFlameTested ? (
-                wavelengthNm > 0 ? (
-                  <>
-                    <span>{wavelengthNm.toFixed(1)}</span>
-                    <span className="text-sm font-normal text-neutral-400">nm</span>
-                  </>
-                ) : (
-                  <span className="text-base font-bold text-sky-300">NO FLARE</span>
-                )
-              ) : (
+      <div className="flex shrink-0 items-center gap-2 ml-3">
+        <div className="w-56 h-16 shrink-0 bg-[#141416] text-white flex items-center justify-center gap-2 px-2 py-1 rounded-lg shadow-inner">
+          <div className="flex shrink-0 items-baseline gap-1 font-mono font-black tracking-tight text-white tabular-nums">
+            {isFlameTested ? (
+              wavelengthNm > 0 ? (
                 <>
-                  <span>---.-</span>
-                  <span className="text-sm font-normal text-neutral-400">nm</span>
+                  <span className="text-xl">{wavelengthNm.toFixed(1)}</span>
+                  <span className="text-[10px] font-normal text-neutral-400">nm</span>
                 </>
-              )}
-            </div>
-            <div className="text-base font-mono font-black tracking-wider text-[#ea580c] flex items-center justify-end gap-1.5 mt-0.5">
+              ) : (
+                <span className="text-sm font-bold text-sky-300">NO FLARE</span>
+              )
+            ) : (
+              <>
+                <span className="text-xl">---.-</span>
+                <span className="text-[10px] font-normal text-neutral-400">nm</span>
+              </>
+            )}
+          </div>
+
+          <span className="h-7 w-px shrink-0 bg-neutral-700" aria-hidden="true" />
+
+          <div className="min-w-0 truncate text-[12px] font-mono font-black tracking-wide text-[#ea580c]">
               {isUnknownMode ? (
-                <span className="text-amber-400 text-xs font-bold uppercase tracking-wider">
+                <span className="text-amber-400 text-[10px] font-bold uppercase tracking-wider">
                   UNKNOWN · TEST IN PROGRESS
                 </span>
               ) : cation === 'none' ? (
-                <span className="text-sky-300 text-sm font-bold">BLANK (DISTILLED H₂O)</span>
+                <span className="text-sky-300 text-[10px] font-bold">BLANK (DISTILLED H₂O)</span>
               ) : (
                 <>
                   <span>{cation}</span>
@@ -196,7 +198,6 @@ export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
                   </span>
                 </>
               )}
-            </div>
           </div>
         </div>
 
