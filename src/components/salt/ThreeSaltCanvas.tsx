@@ -17,8 +17,6 @@ import {
 } from '../../services/threeSceneKit';
 import { Hand, RotateCcw, CheckCircle2, AlertTriangle } from 'lucide-react';
 
-export type SaltCameraPreset = 'overview' | 'rack' | 'burner';
-
 interface ThreeSaltCanvasProps {
   saltState: SaltAnalysisState;
   stagedIds?: string[];
@@ -76,33 +74,6 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
   const [isWandDipped, setIsWandDipped] = useState<boolean>(false);
   const [coatedCationLabel, setCoatedCationLabel] = useState<string | null>(null);
   const [isSolidWallCollision, setIsSolidWallCollision] = useState<boolean>(false);
-
-  const [activePreset, setActivePreset] = useState<SaltCameraPreset | null>('overview');
-  const cameraGoalRef = useRef<{
-    pos: THREE.Vector3;
-    target: THREE.Vector3;
-    active: boolean;
-  }>({
-    pos: new THREE.Vector3(0.15, 2.45, 7.10),
-    target: new THREE.Vector3(0.0, 1.40, 0.0),
-    active: false,
-  });
-
-  const handleSelectCameraPreset = useCallback((preset: SaltCameraPreset) => {
-    const goal = cameraGoalRef.current;
-    if (preset === 'overview') {
-      goal.pos.set(0.15, 2.45, 7.10);
-      goal.target.set(0.0, 1.40, 0.0);
-    } else if (preset === 'rack') {
-      goal.pos.set(-1.15, 2.05, 3.15);
-      goal.target.set(-1.30, 1.05, 0.0);
-    } else if (preset === 'burner') {
-      goal.pos.set(1.40, 2.15, 2.95);
-      goal.target.set(1.50, 1.65, 0.0);
-    }
-    goal.active = true;
-    setActivePreset(preset);
-  }, []);
 
   const resetWandTriggerRef = useRef<(() => void) | null>(null);
 
@@ -207,12 +178,6 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
     controls.maxPolarAngle = Math.PI / 2 - 0.02;
     controls.minDistance = 2.2;
     controls.maxDistance = 11.0;
-    const handleControlsStart = () => {
-      cameraGoalRef.current.active = false;
-      setActivePreset(null);
-    };
-    controls.addEventListener('start', handleControlsStart);
-
     // 2. High-Legibility Balanced Lighting Setup
     const ambientLight = new THREE.AmbientLight(0xfffbf2, 0.88);
     scene.add(ambientLight);
@@ -967,24 +932,6 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       const delta = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
 
-      if (cameraGoalRef.current.active) {
-        const goal = cameraGoalRef.current;
-        camera.position.x = THREE.MathUtils.damp(camera.position.x, goal.pos.x, 7, delta);
-        camera.position.y = THREE.MathUtils.damp(camera.position.y, goal.pos.y, 7, delta);
-        camera.position.z = THREE.MathUtils.damp(camera.position.z, goal.pos.z, 7, delta);
-        controls.target.x = THREE.MathUtils.damp(controls.target.x, goal.target.x, 7, delta);
-        controls.target.y = THREE.MathUtils.damp(controls.target.y, goal.target.y, 7, delta);
-        controls.target.z = THREE.MathUtils.damp(controls.target.z, goal.target.z, 7, delta);
-        if (
-          camera.position.distanceTo(goal.pos) < 0.015 &&
-          controls.target.distanceTo(goal.target) < 0.015
-        ) {
-          camera.position.copy(goal.pos);
-          controls.target.copy(goal.target);
-          goal.active = false;
-        }
-      }
-
       controls.update();
 
       const currentState = stateRef.current;
@@ -1408,7 +1355,6 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
-      controls.removeEventListener('start', handleControlsStart);
       controls.dispose();
 
       // Dispose all scene geometries, materials, and textures to prevent GPU memory leaks
@@ -1420,12 +1366,6 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
       }
     };
   }, []);
-
-  const presetButtons: Array<{ id: SaltCameraPreset; label: string }> = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'rack', label: 'Tube Rack' },
-    { id: 'burner', label: 'Bunsen Flame' },
-  ];
 
   return (
     <div className="relative w-full h-full select-none">
@@ -1470,25 +1410,6 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
         </button>
       </div>
 
-      {/* Camera View Presets Switcher */}
-      <div className="absolute bottom-3 right-4 z-20 flex items-center gap-1 bg-[#eae5d8] border border-[#cdc7b5] rounded-md p-1 shadow-md select-none font-mono">
-        <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 px-1.5">
-          VIEW:
-        </span>
-        {presetButtons.map((btn) => (
-          <button
-            key={btn.id}
-            onClick={() => handleSelectCameraPreset(btn.id)}
-            className={`px-2 py-1 text-[10px] font-bold uppercase rounded transition-colors cursor-pointer ${
-              activePreset === btn.id
-                ? 'bg-[#141416] text-white'
-                : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800'
-            }`}
-          >
-            {btn.label}
-          </button>
-        ))}
-      </div>
     </div>
   );
 };
