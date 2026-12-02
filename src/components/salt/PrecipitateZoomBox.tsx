@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { PrecipitateInfo } from '../../types/salt';
+import { useDraggablePill } from '../../hooks/useDraggablePill';
 
 interface PrecipitateZoomBoxProps {
   precipitate: PrecipitateInfo | null;
@@ -9,6 +10,7 @@ interface PrecipitateZoomBoxProps {
   hasEffervescence?: boolean;
   effervescenceGas?: string;
   anchor?: { x: number; y: number; visible: boolean };
+  dragContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
 export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
@@ -19,11 +21,26 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
   hasEffervescence = false,
   effervescenceGas,
   anchor,
+  dragContainerRef,
 }) => {
+  const boxRef = useRef<HTMLDivElement>(null);
   const boxWidth = 205;
   const boxHeight = 185;
-  const boxTop = 75;
-  const boxLeft = 32;
+  const {
+    position,
+    positionStyle,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+  } = useDraggablePill({
+    enabled: true,
+    containerRef: dragContainerRef,
+    pillRef: boxRef,
+  });
+
+  const boxLeft = position?.x ?? 32;
+  const boxTop = position?.y ?? 75;
 
   // Connection anchor point from bottom-right of box
   const boxAnchorX = boxLeft + boxWidth;
@@ -60,8 +77,13 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
 
       {/* High-Resolution Macro Inset Box */}
       <div
-        className="absolute top-[75px] left-8 z-20 pointer-events-auto select-none"
-        style={{ width: `${boxWidth}px` }}
+        ref={boxRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        className="absolute top-[75px] left-8 z-20 pointer-events-auto select-none cursor-grab active:cursor-grabbing touch-none"
+        style={{ width: `${boxWidth}px`, ...positionStyle }}
       >
         <div className="bg-[#141416] rounded-xl border-2 border-neutral-900 shadow-2xl overflow-hidden p-2.5">
           {/* Microscope Viewport Aperture */}

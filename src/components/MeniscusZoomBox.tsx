@@ -1,6 +1,7 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useLayoutEffect } from 'react';
 import { BuretteAnchor } from './ThreeLabCanvas';
 import { calculateParallax, ParallaxCalculation } from '../services/opticalParallax';
+import { useDraggablePill } from '../hooks/useDraggablePill';
 import {
   Maximize2,
   Minimize2,
@@ -17,12 +18,14 @@ interface MeniscusZoomBoxProps {
   dispensedVolume: number; // Volume dispensed (0 to 50 mL), which matches the burette reading!
   anchor?: BuretteAnchor | null;
   onEyeLevelChange?: (angle: number, isAligned: boolean, apparentVolume: number) => void;
+  dragContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
 export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
   dispensedVolume,
   anchor,
   onEyeLevelChange,
+  dragContainerRef,
 }) => {
   const cardRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState<boolean>(true);
@@ -38,6 +41,19 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
     top: 0,
     width: 256,
     height: 256,
+  });
+  const {
+    position,
+    positionStyle,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+    onClick,
+  } = useDraggablePill({
+    enabled: !isExpanded,
+    containerRef: dragContainerRef,
+    pillRef: cardRef,
   });
 
   // Burette reading in analytical chemistry starts at 0.00 mL at the top and goes to 50.00 mL
@@ -71,7 +87,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
   }, [parallax.viewingAngleDeg, parallax.isAligned, parallax.apparentReadingMl]);
 
   // Update card position relative to its container on mount/resize/toggle
-  useEffect(() => {
+  useLayoutEffect(() => {
     const updateCardRect = () => {
       if (!cardRef.current) return;
       const rect = cardRef.current.getBoundingClientRect();
@@ -110,7 +126,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
       clearTimeout(timer);
       window.removeEventListener('resize', updateCardRect);
     };
-  }, [isExpanded]);
+  }, [isExpanded, position]);
 
   // Center reference line where the meniscus bottom is aligned (centered in the viewing chamber)
   const meniscusCenterY = isExpanded ? (cardPos.height - 72) * 0.5 + 24 : 20;
@@ -122,25 +138,21 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
   const vfY = anchor?.y ?? 0;
   const squareSize = Math.max(16, Math.min(22, Math.min(anchor?.width ?? 20, anchor?.height ?? 20)));
 
-  // Calculate dynamic connection lines based on relative orientation
-  const isCardToLeft = cardPos.left + cardPos.width <= vfX;
+  // Connect the nearest card edge to the matching edge of the burette target.
+  const cardCenterX = cardPos.left + cardPos.width / 2;
+  const cardCenterY = cardPos.top + cardPos.height / 2;
+  const deltaX = vfX - cardCenterX;
+  const deltaY = vfY - cardCenterY;
+  const useHorizontalEdge = Math.abs(deltaX) >= Math.abs(deltaY);
   const cardRight = cardPos.left + cardPos.width;
+  const cardBottom = cardPos.top + cardPos.height;
 
-  const line1Start = isCardToLeft
-    ? { x: cardRight, y: cardPos.top + (isExpanded ? 24 : 16) }
-    : { x: vfX + squareSize / 2, y: vfY - squareSize / 2 };
-
-  const line1End = isCardToLeft
-    ? { x: vfX - squareSize / 2, y: vfY - squareSize / 2 }
-    : { x: cardPos.left, y: cardPos.top + (isExpanded ? 24 : 16) };
-
-  const line2Start = isCardToLeft
-    ? { x: cardRight, y: cardPos.top + cardPos.height - (isExpanded ? 24 : 16) }
-    : { x: vfX + squareSize / 2, y: vfY + squareSize / 2 };
-
-  const line2End = isCardToLeft
-    ? { x: vfX - squareSize / 2, y: vfY + squareSize / 2 }
-    : { x: cardPos.left, y: cardPos.top + cardPos.height - (isExpanded ? 24 : 16) };
+  const lineStart = useHorizontalEdge
+    ? { x: deltaX >= 0 ? cardRight : cardPos.left, y: cardCenterY }
+    : { x: cardCenterX, y: deltaY >= 0 ? cardBottom : cardPos.top };
+  const lineEnd = useHorizontalEdge
+    ? { x: deltaX >= 0 ? vfX - squareSize / 2 : vfX + squareSize / 2, y: vfY }
+    : { x: vfX, y: deltaY >= 0 ? vfY - squareSize / 2 : vfY + squareSize / 2 };
 
   const resetEyeLevel = () => {
     setViewingAngle(0.0);
@@ -154,29 +166,15 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
           className="absolute inset-0 w-full h-full pointer-events-none z-10"
           style={{ width: '100%', height: '100%' }}
         >
-          {/* Top Dashed Perspective Line */}
           <line
-            x1={line1Start.x}
-            y1={line1Start.y}
-            x2={line1End.x}
-            y2={line1End.y}
+            x1={lineStart.x}
+            y1={lineStart.y}
+            x2={lineEnd.x}
+            y2={lineEnd.y}
             stroke="#ea580c"
             strokeWidth="1.8"
             strokeDasharray="4 3"
           />
-
-          {/* Bottom Dashed Perspective Line */}
-          {isExpanded && (
-            <line
-              x1={line2Start.x}
-              y1={line2Start.y}
-              x2={line2End.x}
-              y2={line2End.y}
-              stroke="#ea580c"
-              strokeWidth="1.8"
-              strokeDasharray="4 3"
-            />
-          )}
         </svg>
       )}
 
@@ -197,7 +195,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
       {isExpanded ? (
         <div
           ref={cardRef}
-          className="absolute top-4 left-4 sm:top-5 sm:left-5 w-56 h-56 sm:w-64 sm:h-64 md:w-72 md:h-72 aspect-square rounded-xl border-[2.5px] border-neutral-900 bg-[#dfd9ca] shadow-2xl overflow-hidden pointer-events-auto z-20 flex flex-col transition-all duration-200"
+          className="absolute top-4 left-4 sm:top-5 sm:left-5 w-56 h-56 sm:w-64 sm:h-64 md:w-72 md:h-72 aspect-square rounded-xl border-[2.5px] border-neutral-900 bg-[#dfd9ca] shadow-2xl overflow-hidden pointer-events-auto z-20 flex flex-col"
           style={{
             boxShadow: '0 16px 28px -8px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.1)',
           }}
@@ -487,8 +485,13 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
         /* Shrunk / Compact Pill State */
         <div
           ref={cardRef}
-          onClick={() => setIsExpanded(true)}
-          className="absolute top-4 left-4 sm:top-5 sm:left-5 rounded-lg border-2 border-neutral-900 bg-[#dfd9ca] shadow-lg pointer-events-auto z-20 flex items-center gap-2 px-2.5 py-1.5 cursor-pointer hover:bg-[#d6cfbe] transition-all hover:scale-105"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
+          onClick={(event) => onClick(event, () => setIsExpanded(true))}
+          style={positionStyle}
+          className="absolute top-4 left-4 sm:top-5 sm:left-5 rounded-lg border-2 border-neutral-900 bg-[#dfd9ca] shadow-lg pointer-events-auto z-20 flex items-center gap-2 px-2.5 py-1.5 cursor-grab active:cursor-grabbing touch-none hover:bg-[#d6cfbe] transition-colors"
           title="Click to expand meniscus zoom box & adjust eye level"
         >
           <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-neutral-900">

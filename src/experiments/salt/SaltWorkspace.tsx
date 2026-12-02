@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { ThreeSaltCanvas } from '../../components/salt/ThreeSaltCanvas';
 import { PrecipitateZoomBox } from '../../components/salt/PrecipitateZoomBox';
 import { ReagentCarouselBar } from '../../components/salt/ReagentCarouselBar';
@@ -47,13 +47,14 @@ export const SaltWorkspace: React.FC<SaltWorkspaceProps> = ({
     handleToggleSaltReagentMode,
     handleRotateSaltAirVane,
   } = lab;
+  const canvasRef = useRef<HTMLDivElement>(null);
 
   return (
     <>
       <main className="flex-1 flex overflow-hidden relative">
         {apparatusDrawer}
 
-        <div className="flex-1 h-full relative bg-[#dad5c6] overflow-hidden">
+        <div ref={canvasRef} className="flex-1 h-full relative bg-[#dad5c6] overflow-hidden">
           {rigBanner}
           <ThreeSaltCanvas
             saltState={saltState}
@@ -79,6 +80,7 @@ export const SaltWorkspace: React.FC<SaltWorkspaceProps> = ({
             hasEffervescence={activeSaltTube.hasEffervescence}
             effervescenceGas={activeSaltTube.effervescenceGas}
             anchor={activeTubeAnchor || undefined}
+            dragContainerRef={canvasRef}
           />
         </div>
 

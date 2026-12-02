@@ -8,6 +8,7 @@ import {
 } from '../services/chemistryKinetics';
 import { AcidType, IndicatorType } from '../types/lab';
 import { Activity, Maximize2, Minimize2, TrendingUp } from 'lucide-react';
+import { useDraggablePill } from '../hooks/useDraggablePill';
 
 interface TitrationChartProps {
   currentDispensedVolume: number;
@@ -22,6 +23,7 @@ interface TitrationChartProps {
   collapsible?: boolean;
   isUnknownMode?: boolean;
   unknownSampleName?: string;
+  dragContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
 export const TitrationChart: React.FC<TitrationChartProps> = ({
@@ -37,10 +39,24 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
   collapsible = true,
   isUnknownMode = false,
   unknownSampleName,
+  dragContainerRef,
 }) => {
   const [isExpanded, setIsExpanded] = useState<boolean>(true);
   const [chartMode, setChartMode] = useState<'standard' | 'derivative'>('standard');
   const svgRef = useRef<SVGSVGElement>(null);
+  const pillRef = useRef<HTMLButtonElement>(null);
+  const {
+    positionStyle,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+    onClick,
+  } = useDraggablePill({
+    enabled: !isExpanded && collapsible,
+    containerRef: dragContainerRef,
+    pillRef,
+  });
 
   // Interactive hover state on reaction curve
   const [hoverData, setHoverData] = useState<{
@@ -270,9 +286,15 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
   if (!isExpanded && collapsible) {
     return (
       <button
+        ref={pillRef}
         type="button"
-        onClick={() => setIsExpanded(true)}
-        className={`rounded-lg border-2 border-neutral-900 bg-[#f5f2e9] shadow-lg pointer-events-auto z-20 flex items-center gap-2 px-2.5 py-1.5 cursor-pointer hover:bg-[#eae5d8] transition-all motion-safe:hover:scale-105 select-none ${className}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onClick={(event) => onClick(event, () => setIsExpanded(true))}
+        style={positionStyle}
+        className="absolute top-4 right-4 sm:top-5 sm:right-6 md:right-8 rounded-lg border-2 border-neutral-900 bg-[#f5f2e9] shadow-lg pointer-events-auto z-20 flex items-center gap-2 px-2.5 py-1.5 cursor-grab active:cursor-grabbing touch-none hover:bg-[#eae5d8] transition-colors select-none"
         title="Click to expand Titration Curve"
         aria-label="Expand titration curve"
       >

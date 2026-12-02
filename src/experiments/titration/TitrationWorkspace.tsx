@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Calculator, Check, FlaskConical, RotateCcw } from 'lucide-react';
 import { ThreeLabCanvas } from '../../components/ThreeLabCanvas';
 import { MeniscusZoomBox } from '../../components/MeniscusZoomBox';
@@ -59,6 +59,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
   } = lab;
 
   const isRedoxSystem = titrationState.acidType === 'redox_oxalate';
+  const canvasRef = useRef<HTMLDivElement>(null);
   const activeAcidProfile = ACID_PROFILES[titrationState.acidType] || ACID_PROFILES.hydrochloric_acid;
   const effectiveEquivalenceVolume =
     labMode === 'unknown_challenge'
@@ -138,7 +139,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
         {apparatusDrawer}
 
         {/* Center: 3D Viewport with Meniscus Zoom Inset */}
-        <div className="flex-1 h-full relative bg-[#a8a08c] overflow-hidden">
+        <div ref={canvasRef} className="flex-1 h-full relative bg-[#a8a08c] overflow-hidden">
           {rigBanner}
           <ThreeLabCanvas
             titrationState={titrationState}
@@ -157,10 +158,11 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
               dispensedVolume={titrationState.dispensedVolume}
               anchor={buretteAnchor}
               onEyeLevelChange={handleEyeLevelChange}
+              dragContainerRef={canvasRef}
             />
           )}
 
-          <div className="absolute top-4 right-4 sm:top-5 sm:right-6 md:right-8 w-72 sm:w-80 z-20 pointer-events-none">
+          <div className="absolute inset-0 z-20 pointer-events-none">
             <TitrationChart
               currentDispensedVolume={titrationState.dispensedVolume}
               currentPh={currentPh}
@@ -173,6 +175,8 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
               collapsible={true}
               isUnknownMode={labMode === 'unknown_challenge'}
               unknownSampleName={UNKNOWN_SAMPLES[activeUnknownId].name}
+              dragContainerRef={canvasRef}
+              className="absolute top-4 right-4 sm:top-5 sm:right-6 md:right-8 w-72 sm:w-80"
             />
           </div>
         </div>
