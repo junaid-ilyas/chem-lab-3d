@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -14,8 +14,6 @@ import {
   detectSoftwareWebGL,
   disposeObject3DTree,
 } from '../../services/threeSceneKit';
-
-export type DistillationCameraPreset = 'overview' | 'column' | 'receiver';
 
 interface ThreeDistillationCanvasProps {
   state: DistillationState;
@@ -57,34 +55,7 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
   const onAnchorRef = useRef(onReceiverAnchorUpdate);
   onAnchorRef.current = onReceiverAnchorUpdate;
 
-  const [activePreset, setActivePreset] = useState<DistillationCameraPreset | null>('overview');
   const [contextLost, setContextLost] = useState(false);
-
-  const cameraGoalRef = useRef<{
-    pos: THREE.Vector3;
-    target: THREE.Vector3;
-    active: boolean;
-  }>({
-    pos: new THREE.Vector3(0.05, 2.45, 5.85),
-    target: new THREE.Vector3(-0.05, 1.32, 0.0),
-    active: false,
-  });
-
-  const handleSelectPreset = useCallback((preset: DistillationCameraPreset) => {
-    const goal = cameraGoalRef.current;
-    if (preset === 'overview') {
-      goal.pos.set(0.05, 2.45, 5.85);
-      goal.target.set(-0.05, 1.32, 0.0);
-    } else if (preset === 'column') {
-      goal.pos.set(-0.92, 2.42, 2.75);
-      goal.target.set(-1.32, 1.72, 0.0);
-    } else if (preset === 'receiver') {
-      goal.pos.set(1.45, 1.28, 2.35);
-      goal.target.set(1.38, 0.48, 0.0);
-    }
-    goal.active = true;
-    setActivePreset(preset);
-  }, []);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -130,12 +101,6 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
     controls.minDistance = 1.35;
     controls.maxDistance = 9.5;
     controls.target.set(-0.05, 1.32, 0.0);
-
-    const handleControlsStart = () => {
-      cameraGoalRef.current.active = false;
-      setActivePreset(null);
-    };
-    controls.addEventListener('start', handleControlsStart);
 
     // Multi-point high-contrast laboratory lighting matching Crystallization & Salt Analysis
     const ambientLight = new THREE.AmbientLight(0xfffbf2, 0.78);
@@ -1062,22 +1027,6 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       const st = stateRef.current;
       const mix = BINARY_MIXTURES[st.mixtureId];
 
-      // 1. Camera Preset Damping
-      const goal = cameraGoalRef.current;
-      if (goal.active) {
-        camera.position.x = THREE.MathUtils.damp(camera.position.x, goal.pos.x, 5.5, delta);
-        camera.position.y = THREE.MathUtils.damp(camera.position.y, goal.pos.y, 5.5, delta);
-        camera.position.z = THREE.MathUtils.damp(camera.position.z, goal.pos.z, 5.5, delta);
-        controls.target.x = THREE.MathUtils.damp(controls.target.x, goal.target.x, 5.5, delta);
-        controls.target.y = THREE.MathUtils.damp(controls.target.y, goal.target.y, 5.5, delta);
-        controls.target.z = THREE.MathUtils.damp(controls.target.z, goal.target.z, 5.5, delta);
-        if (
-          camera.position.distanceTo(goal.pos) < 0.015 &&
-          controls.target.distanceTo(goal.target) < 0.015
-        ) {
-          goal.active = false;
-        }
-      }
       controls.update();
 
       // Phase 3: Synchronize 3D apparatus rig visibility
@@ -1442,7 +1391,6 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
       cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       resizeObserver.disconnect();
-      controls.removeEventListener('start', handleControlsStart);
       controls.dispose();
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
@@ -1470,31 +1418,6 @@ export const ThreeDistillationCanvas: React.FC<ThreeDistillationCanvasProps> = (
         </div>
       )}
 
-      {/* Camera Preset Switcher (Bottom-Right above controls, matching Crystallization & Salt) */}
-      <div className="absolute bottom-3 right-4 z-20 flex items-center gap-1 bg-[#eae5d8] border border-neutral-900 rounded-md px-2 py-1 shadow-md select-none">
-        <span className="text-[10px] font-mono font-bold text-neutral-700 uppercase mr-1">
-          VIEW:
-        </span>
-        {(
-          [
-            { id: 'overview', label: 'Overview' },
-            { id: 'column', label: 'Column & Head' },
-            { id: 'receiver', label: 'Receivers' },
-          ] as Array<{ id: DistillationCameraPreset; label: string }>
-        ).map((item) => (
-          <button
-            key={item.id}
-            onClick={() => handleSelectPreset(item.id)}
-            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-colors cursor-pointer ${
-              activePreset === item.id
-                ? 'bg-[#141416] text-white'
-                : 'text-neutral-800 hover:bg-[#ded8c7]'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
     </div>
   );
 };

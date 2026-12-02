@@ -175,29 +175,29 @@ export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
           <span className="h-7 w-px shrink-0 bg-neutral-700" aria-hidden="true" />
 
           <div className="min-w-0 truncate text-[12px] font-mono font-black tracking-wide text-[#ea580c]">
-              {isUnknownMode ? (
-                <span className="text-amber-400 text-[10px] font-bold uppercase tracking-wider">
-                  UNKNOWN · TEST IN PROGRESS
+            {isUnknownMode ? (
+              <span className="text-amber-400 text-[10px] font-bold uppercase tracking-wider">
+                UNKNOWN · TEST IN PROGRESS
+              </span>
+            ) : cation === 'none' ? (
+              <span className="text-sky-300 text-[10px] font-bold">BLANK (DISTILLED H₂O)</span>
+            ) : (
+              <>
+                <span>{cation}</span>
+                <span className="text-neutral-500">/</span>
+                <span>
+                  {anion === 'SO4_2-'
+                    ? 'SO₄²⁻'
+                    : anion === 'Cl-'
+                    ? 'Cl⁻'
+                    : anion === 'NO3-'
+                    ? 'NO₃⁻'
+                    : anion === 'none'
+                    ? 'SOLVENT'
+                    : 'CO₃²⁻'}
                 </span>
-              ) : cation === 'none' ? (
-                <span className="text-sky-300 text-[10px] font-bold">BLANK (DISTILLED H₂O)</span>
-              ) : (
-                <>
-                  <span>{cation}</span>
-                  <span className="text-neutral-500">/</span>
-                  <span>
-                    {anion === 'SO4_2-'
-                      ? 'SO₄²⁻'
-                      : anion === 'Cl-'
-                      ? 'Cl⁻'
-                      : anion === 'NO3-'
-                      ? 'NO₃⁻'
-                      : anion === 'none'
-                      ? 'SOLVENT'
-                      : 'CO₃²⁻'}
-                  </span>
-                </>
-              )}
+              </>
+            )}
           </div>
         </div>
 

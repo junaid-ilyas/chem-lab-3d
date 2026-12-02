@@ -225,7 +225,7 @@ export const CrystallizationControlBar: React.FC<CrystallizationControlBarProps>
             <span className="text-neutral-400 font-mono text-xs">°C</span>
           </div>
 
-          <div className="flex items-baseline gap-1">
+          <div className="flex items-baseline gap-1 whitespace-nowrap">
             <span className="text-emerald-400 font-mono text-2xl font-bold tracking-wider tabular-nums">
               {state.crystallizedMassG.toFixed(1)}
             </span>

@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CrystallizationState, CrystallizationSolute } from '../../types/crystallization';
@@ -14,8 +14,6 @@ import {
   detectSoftwareWebGL,
   disposeObject3DTree,
 } from '../../services/threeSceneKit';
-
-export type CrystallizationCameraPreset = 'overview' | 'beaker' | 'buchner' | 'watch_glass';
 
 interface ThreeCrystallizationCanvasProps {
   state: CrystallizationState;
@@ -42,38 +40,6 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
 
   const anchorCallbackRef = useRef(onBeakerAnchorUpdate);
   anchorCallbackRef.current = onBeakerAnchorUpdate;
-
-  const [activePreset, setActivePreset] = useState<CrystallizationCameraPreset | null>('overview');
-  const cameraGoalRef = useRef<{
-    pos: THREE.Vector3;
-    target: THREE.Vector3;
-    active: boolean;
-  }>({
-    pos: new THREE.Vector3(0.1, 2.3, 5.2),
-    target: new THREE.Vector3(0.1, 1.05, 0.0),
-    active: false,
-  });
-
-  const handleSelectCameraPreset = useCallback((preset: CrystallizationCameraPreset) => {
-    const goal = cameraGoalRef.current;
-    const isIceBath = stateRef.current.isIceBathMounted;
-    if (preset === 'overview') {
-      goal.pos.set(0.1, 2.3, 5.2);
-      goal.target.set(0.1, 1.05, 0.0);
-    } else if (preset === 'beaker') {
-      const targetY = isIceBath ? 0.72 : 1.18;
-      goal.pos.set(-0.32, targetY + 0.56, 2.08);
-      goal.target.set(-0.78, targetY, 0.0);
-    } else if (preset === 'buchner') {
-      goal.pos.set(0.68, 2.08, 1.62);
-      goal.target.set(1.15, 1.16, 0.0);
-    } else if (preset === 'watch_glass') {
-      goal.pos.set(0.26, 0.92, 2.05);
-      goal.target.set(0.26, 0.12, 0.86);
-    }
-    goal.active = true;
-    setActivePreset(preset);
-  }, []);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -112,12 +78,6 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
     controls.minDistance = 1.15;
     controls.maxDistance = 8.5;
     controls.target.set(0.1, 1.05, 0.0);
-    const handleControlsStart = () => {
-      cameraGoalRef.current.active = false;
-      setActivePreset(null);
-    };
-    controls.addEventListener('start', handleControlsStart);
-
     // 2. Multi-Point Studio Lighting Rig (Crisp laboratory contrast matching Salt Analysis)
     const ambientLight = new THREE.AmbientLight(0xfffbf2, 0.88);
     scene.add(ambientLight);
@@ -1089,24 +1049,6 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
       const delta = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
 
-      if (cameraGoalRef.current.active) {
-        const goal = cameraGoalRef.current;
-        camera.position.x = THREE.MathUtils.damp(camera.position.x, goal.pos.x, 7.5, delta);
-        camera.position.y = THREE.MathUtils.damp(camera.position.y, goal.pos.y, 7.5, delta);
-        camera.position.z = THREE.MathUtils.damp(camera.position.z, goal.pos.z, 7.5, delta);
-        controls.target.x = THREE.MathUtils.damp(controls.target.x, goal.target.x, 7.5, delta);
-        controls.target.y = THREE.MathUtils.damp(controls.target.y, goal.target.y, 7.5, delta);
-        controls.target.z = THREE.MathUtils.damp(controls.target.z, goal.target.z, 7.5, delta);
-        if (
-          camera.position.distanceToSquared(goal.pos) < 0.0004 &&
-          controls.target.distanceToSquared(goal.target) < 0.0004
-        ) {
-          camera.position.copy(goal.pos);
-          controls.target.copy(goal.target);
-          goal.active = false;
-        }
-      }
-
       controls.update();
 
       const cur = stateRef.current;
@@ -1443,7 +1385,6 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
       cancelAnimationFrame(animId);
       clearTimeout(animId);
 
-      controls.removeEventListener('start', handleControlsStart);
       controls.dispose();
 
       // Dispose all geometries, textures, and materials cleanly to prevent GPU memory leaks
@@ -1458,36 +1399,9 @@ export const ThreeCrystallizationCanvas: React.FC<ThreeCrystallizationCanvasProp
     };
   }, []);
 
-  const presetButtons: Array<{ id: CrystallizationCameraPreset; label: string }> = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'beaker', label: 'Beaker' },
-    { id: 'buchner', label: 'Büchner' },
-    { id: 'watch_glass', label: 'Watch Glass' },
-  ];
-
   return (
     <div className="relative w-full h-full">
       <div ref={mountRef} className="w-full h-full relative cursor-grab active:cursor-grabbing" />
-
-      {/* Camera View Presets Switcher */}
-      <div className="absolute bottom-3 right-4 z-20 flex items-center gap-1 bg-[#eae5d8] border border-[#cdc7b5] rounded-md p-1 shadow-md select-none font-mono">
-        <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 px-1.5">
-          VIEW:
-        </span>
-        {presetButtons.map((btn) => (
-          <button
-            key={btn.id}
-            onClick={() => handleSelectCameraPreset(btn.id)}
-            className={`px-2 py-1 text-[10px] font-bold uppercase rounded transition-colors cursor-pointer ${
-              activePreset === btn.id
-                ? 'bg-[#141416] text-white'
-                : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800'
-            }`}
-          >
-            {btn.label}
-          </button>
-        ))}
-      </div>
     </div>
   );
 };
