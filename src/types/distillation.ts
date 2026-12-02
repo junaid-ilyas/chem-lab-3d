@@ -73,6 +73,7 @@ export interface DistillationVerificationItem {
 export interface DistillationState {
   mixtureId: BinaryMixtureId;
   apparatusMode: DistillationApparatusMode;
+  refluxRatio: number; // 0.5 to 10.0 (default 3.0) for finite-reflux fractional column
   heaterPowerPct: number; // 0 to 100
   isCondenserWaterOn: boolean;
   hasBoilingChips: boolean;

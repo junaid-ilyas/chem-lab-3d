@@ -8,6 +8,8 @@ import { EvaluationDossierModal } from '../../components/EvaluationDossierModal'
 import { UnknownSampleModal } from '../../components/UnknownSampleModal';
 import { LabNotebookModal } from '../../components/LabNotebookModal';
 import { UNKNOWN_SAMPLES } from '../../services/unknownSamples';
+import { ACID_PROFILES, calculateEquivalenceVolume } from '../../services/chemistryKinetics';
+import { AcidType } from '../../types/lab';
 import { useTitrationLab } from './useTitrationLab';
 
 interface TitrationWorkspaceProps {
@@ -56,6 +58,80 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
     markUnknownSubmitted,
   } = lab;
 
+  const isRedoxSystem = titrationState.acidType === 'redox_oxalate';
+  const activeAcidProfile = ACID_PROFILES[titrationState.acidType] || ACID_PROFILES.hydrochloric_acid;
+  const effectiveEquivalenceVolume =
+    labMode === 'unknown_challenge'
+      ? currentEquivalenceVolume
+      : Number(
+          calculateEquivalenceVolume(
+            titrationState.acidVolume,
+            titrationState.acidConcentration,
+            titrationState.baseConcentration,
+            titrationState.acidType
+          ).toFixed(2)
+        );
+
+  const handleSelectAnalyte = (acid: AcidType) => {
+    handleSelectAcid(acid);
+    if (acid === 'redox_oxalate') {
+      handleSetIndicator('kmno4');
+    } else if (titrationState.indicator === 'kmno4') {
+      handleSetIndicator('phenolphthalein');
+    }
+  };
+
+  const analyteOptions: Array<{
+    id: AcidType;
+    label: string;
+    subtitle: string;
+    dotColor: string;
+    fullWidth?: boolean;
+  }> = [
+    {
+      id: 'hydrochloric_acid',
+      label: '0.100 M HCl',
+      subtitle: 'Strong · Veq 25 mL',
+      dotColor: 'bg-emerald-400',
+    },
+    {
+      id: 'acetic_acid',
+      label: '0.100 M CH₃COOH',
+      subtitle: 'Weak · Eq pH ~8.64',
+      dotColor: 'bg-purple-400',
+    },
+    {
+      id: 'diprotic',
+      label: '0.100 M H₂SO₄',
+      subtitle: 'Diprotic · 2× Veq 50 mL',
+      dotColor: 'bg-amber-400',
+    },
+    {
+      id: 'triprotic',
+      label: '0.100 M H₃PO₄',
+      subtitle: 'Triprotic · 25/50/75 mL',
+      dotColor: 'bg-sky-400',
+    },
+    {
+      id: 'redox_oxalate',
+      label: '0.100 M H₂C₂O₄ (Redox)',
+      subtitle: 'KMnO₄ 2:5 · Veq 10.0 mL (self-indicating)',
+      dotColor: 'bg-fuchsia-400',
+      fullWidth: true,
+    },
+  ];
+
+  const analyteBadge =
+    titrationState.acidType === 'acetic_acid' || titrationState.acidType === 'weak'
+      ? { label: 'WEAK ACID', className: 'text-purple-700 font-bold' }
+      : titrationState.acidType === 'diprotic'
+      ? { label: 'DIPROTIC ACID', className: 'text-amber-700 font-bold' }
+      : titrationState.acidType === 'triprotic'
+      ? { label: 'TRIPROTIC ACID', className: 'text-sky-700 font-bold' }
+      : titrationState.acidType === 'redox_oxalate'
+      ? { label: 'REDOX SYSTEM', className: 'text-fuchsia-700 font-bold' }
+      : { label: 'STRONG ACID', className: 'text-neutral-800 font-bold' };
+
   return (
     <>
       <main className="flex-1 flex overflow-hidden relative">
@@ -66,7 +142,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
           {rigBanner}
           <ThreeLabCanvas
             titrationState={titrationState}
-            equivalenceVolume={currentEquivalenceVolume}
+            equivalenceVolume={effectiveEquivalenceVolume}
             stagedIds={stagedIds}
             onBuretteAnchorUpdate={handleBuretteAnchorUpdate}
             onFlowModeChange={(mode) => {
@@ -88,7 +164,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
             <TitrationChart
               currentDispensedVolume={titrationState.dispensedVolume}
               currentPh={currentPh}
-              equivalenceVolume={currentEquivalenceVolume}
+              equivalenceVolume={effectiveEquivalenceVolume}
               acidVolume={titrationState.acidVolume}
               acidConcentration={titrationState.acidConcentration}
               baseConcentration={titrationState.baseConcentration}
@@ -127,7 +203,9 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
             </h2>
             <p className="text-[11px] font-mono text-neutral-600 uppercase">
               {currentStep < 4
-                ? 'DISPENSE NaOH INTO ACID SOLUTION'
+                ? isRedoxSystem
+                  ? 'DISPENSE KMnO₄ INTO OXALATE SOLUTION'
+                  : 'DISPENSE NaOH INTO ACID SOLUTION'
                 : 'RECORD BURETTE VOLUME & GENERATE DOSSIER'}
             </p>
           </div>
@@ -173,73 +251,45 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
             <div className="bg-[#f5f2e9] technical-border rounded-md p-3 space-y-2">
               <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-neutral-500 border-b border-[#ded8c7] pb-1 font-bold">
                 <span>ANALYTE ACID SYSTEM</span>
-                <span
-                  className={
-                    titrationState.acidType === 'acetic_acid'
-                      ? 'text-purple-700 font-bold'
-                      : 'text-neutral-800 font-bold'
-                  }
-                >
-                  {titrationState.acidType === 'acetic_acid' ? 'WEAK ACID' : 'STRONG ACID'}
-                </span>
+                <span className={analyteBadge.className}>{analyteBadge.label}</span>
               </div>
 
               <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-                <button
-                  onClick={() => handleSelectAcid('hydrochloric_acid')}
-                  className={`px-2.5 py-2 text-left rounded text-xs font-mono font-bold border transition-colors flex flex-col gap-0.5 ${
-                    titrationState.acidType === 'hydrochloric_acid'
-                      ? 'bg-[#141416] text-white border-[#141416] shadow-sm'
-                      : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border-[#cdc7b5]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span>0.100 M HCl</span>
-                    {titrationState.acidType === 'hydrochloric_acid' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                    )}
-                  </div>
-                  <span
-                    className={`text-[10px] font-normal ${
-                      titrationState.acidType === 'hydrochloric_acid'
-                        ? 'text-neutral-300'
-                        : 'text-neutral-600'
-                    }`}
-                  >
-                    Eq: pH 7.00
-                  </span>
-                </button>
-
-                <button
-                  onClick={() => handleSelectAcid('acetic_acid')}
-                  className={`px-2.5 py-2 text-left rounded text-xs font-mono font-bold border transition-colors flex flex-col gap-0.5 ${
-                    titrationState.acidType === 'acetic_acid'
-                      ? 'bg-[#141416] text-white border-[#141416] shadow-sm'
-                      : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border-[#cdc7b5]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span>0.100 M CH₃COOH</span>
-                    {titrationState.acidType === 'acetic_acid' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
-                    )}
-                  </div>
-                  <span
-                    className={`text-[10px] font-normal ${
-                      titrationState.acidType === 'acetic_acid'
-                        ? 'text-neutral-300'
-                        : 'text-neutral-600'
-                    }`}
-                  >
-                    Eq: pH ~8.64 (25 °C model)
-                  </span>
-                </button>
+                {analyteOptions.map((option) => {
+                  const isActive =
+                    titrationState.acidType === option.id ||
+                    (option.id === 'hydrochloric_acid' && titrationState.acidType === 'strong') ||
+                    (option.id === 'acetic_acid' && titrationState.acidType === 'weak');
+                  return (
+                    <button
+                      key={option.id}
+                      onClick={() => handleSelectAnalyte(option.id)}
+                      className={`px-2.5 py-2 text-left rounded text-xs font-mono font-bold border transition-colors flex flex-col gap-0.5 ${
+                        option.fullWidth ? 'col-span-2' : ''
+                      } ${
+                        isActive
+                          ? 'bg-[#141416] text-white border-[#141416] shadow-sm'
+                          : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border-[#cdc7b5]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span>{option.label}</span>
+                        {isActive && <span className={`w-1.5 h-1.5 rounded-full ${option.dotColor}`} />}
+                      </div>
+                      <span
+                        className={`text-[10px] font-normal ${
+                          isActive ? 'text-neutral-300' : 'text-neutral-600'
+                        }`}
+                      >
+                        {option.subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="text-[10px] font-mono text-neutral-600 leading-tight pt-1 border-t border-[#e8e4da]">
-                {titrationState.acidType === 'acetic_acid'
-                  ? 'CH₃COOH (pKa = 4.76): At 0.100 M, the activity-based model gives pH ~4.68 at half-equivalence and ~8.64 at equivalence.'
-                  : 'HCl (Strong): Complete dissociation yields neutral stoichiometric equivalence at pH 7.00.'}
+                {activeAcidProfile.description}
               </div>
             </div>
           )}
@@ -274,7 +324,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
 
             <div className="flex items-center justify-between text-xs font-mono">
               <span className="text-neutral-700">
-                Flask: {titrationState.acidVolume.toFixed(1)} mL {titrationState.acidType === 'acetic_acid' ? 'CH₃COOH' : 'HCl'} + Indicator
+                Flask: {titrationState.acidVolume.toFixed(1)} mL {activeAcidProfile.formula} + Indicator
               </span>
               <span className="text-emerald-700 font-bold">
                 <Check className="w-3.5 h-3.5" />
@@ -308,7 +358,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
       <footer className="h-20 border-t border-[#cdc7b5] bg-[#eae5d8] px-4 flex items-center justify-between shrink-0 select-none">
         <div className="flex flex-col gap-1">
           <div className="text-[11px] font-mono text-neutral-700 font-semibold tracking-wide">
-            Burette 1 · {titrationState.baseConcentration.toFixed(3)} M NaOH
+            Burette 1 · {titrationState.baseConcentration.toFixed(3)} M {isRedoxSystem ? 'KMnO₄' : 'NaOH'}
           </div>
 
           <div className="flex items-center gap-2">
@@ -475,7 +525,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
         onClose={() => setIsNotebookOpen(false)}
         titrationState={titrationState}
         titrationHistory={titrationHistory}
-        currentEquivalenceVolume={currentEquivalenceVolume}
+        currentEquivalenceVolume={effectiveEquivalenceVolume}
       />
     </>
   );

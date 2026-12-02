@@ -18,6 +18,7 @@ interface DistillationSidebarProps {
   activeUnknownCode: string;
   onSelectMixture: (id: BinaryMixtureId) => void;
   onSelectApparatusMode: (mode: DistillationApparatusMode) => void;
+  onChangeRefluxRatio?: (ratio: number) => void;
   onSelectReceiver: (cut: ReceiverCutId) => void;
   onOpenUnknownModal: () => void;
   onExportCsv: () => void;
@@ -29,6 +30,7 @@ export const DistillationSidebar: React.FC<DistillationSidebarProps> = ({
   activeUnknownCode,
   onSelectMixture,
   onSelectApparatusMode,
+  onChangeRefluxRatio,
   onSelectReceiver,
   onOpenUnknownModal,
   onExportCsv,
@@ -250,6 +252,41 @@ export const DistillationSidebar: React.FC<DistillationSidebarProps> = ({
             <div className="text-[9px] font-normal opacity-80">N = 5 Stages</div>
           </button>
         </div>
+
+        {state.apparatusMode === 'fractional' && (
+          <div className="pt-2 border-t border-[#ded8c7] space-y-1.5">
+            <div className="flex items-center justify-between text-[10px] font-mono">
+              <label
+                htmlFor="distillation-reflux-ratio"
+                className="font-bold uppercase tracking-wider text-neutral-700"
+              >
+                Reflux Ratio (R)
+              </label>
+              <span className="px-1.5 py-0.5 rounded bg-[#141416] text-white font-bold tabular-nums">
+                R = {(state.refluxRatio ?? 3.0).toFixed(1)}
+              </span>
+            </div>
+            <input
+              id="distillation-reflux-ratio"
+              type="range"
+              min={0.5}
+              max={10.0}
+              step={0.5}
+              value={state.refluxRatio ?? 3.0}
+              disabled={!onChangeRefluxRatio}
+              onChange={(e) => onChangeRefluxRatio?.(parseFloat(e.target.value))}
+              aria-label="Reflux ratio R"
+              className="w-full h-1.5 bg-[#ded8c7] rounded-lg appearance-none cursor-pointer accent-[#d94813] disabled:opacity-50 disabled:cursor-not-allowed"
+            />
+            <div className="flex items-center justify-between text-[9px] font-mono text-neutral-600 tabular-nums">
+              <span>0.5 · Fast takeoff</span>
+              <span>
+                Takeoff {(100 / (1 + 0.18 * (state.refluxRatio ?? 3.0))).toFixed(0)}%
+              </span>
+              <span>10.0 · Max purity</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 4. Receiver Fraction Collection Ledger */}

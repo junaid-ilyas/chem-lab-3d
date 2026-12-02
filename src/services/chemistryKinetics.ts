@@ -27,10 +27,35 @@ export const INDICATOR_PROFILES: Record<IndicatorType, IndicatorProfile> = {
         note: 'Ideal match. The steep equivalence cliff (pH 4 to 10) cleanly captures the 8.2-10.0 transition at exactly 25.00 mL.',
         expectedEndpointVolume: 25.00,
       },
+      strong: {
+        status: 'optimal',
+        note: 'Ideal match. The steep equivalence cliff (pH 4 to 10) cleanly captures the 8.2-10.0 transition at exactly 25.00 mL.',
+        expectedEndpointVolume: 25.00,
+      },
       acetic_acid: {
         status: 'optimal',
         note: 'Best choice for weak acid. The activity-based model gives an equivalence pH near 8.64 for the stated 0.100 M solutions, within the pink transition interval.',
         expectedEndpointVolume: 25.00,
+      },
+      weak: {
+        status: 'optimal',
+        note: 'Best choice for weak acid. The activity-based model gives an equivalence pH near 8.64 for the stated 0.100 M solutions, within the pink transition interval.',
+        expectedEndpointVolume: 25.00,
+      },
+      diprotic: {
+        status: 'optimal',
+        note: 'Ideal match for H₂SO₄ total neutralization. Steep jump at 2× equivalence (50.00 mL) cleanly crosses the 8.2-10.0 pink transition.',
+        expectedEndpointVolume: 50.00,
+      },
+      triprotic: {
+        status: 'optimal',
+        note: 'Optimal for detecting the 2nd equivalence point of H₃PO₄ (pH ~9.7 at 50.00 mL, HPO₄²⁻ formation).',
+        expectedEndpointVolume: 50.00,
+      },
+      redox_oxalate: {
+        status: 'error',
+        note: 'Acid-base indicator only. KMnO₄ / H₂C₂O₄ redox titration stays strongly acidic (pH ~1.0); use KMnO₄ self-indication.',
+        expectedEndpointVolume: 10.00,
       },
     },
   },
@@ -52,10 +77,35 @@ export const INDICATOR_PROFILES: Record<IndicatorType, IndicatorProfile> = {
         note: 'Perfect match. Neutral equivalence at pH 7.00 precisely coincides with the green transition midpoint at 25.00 mL.',
         expectedEndpointVolume: 25.00,
       },
+      strong: {
+        status: 'optimal',
+        note: 'Perfect match. Neutral equivalence at pH 7.00 precisely coincides with the green transition midpoint at 25.00 mL.',
+        expectedEndpointVolume: 25.00,
+      },
       acetic_acid: {
         status: 'acceptable',
         note: 'Transitions slightly early (~24.6 mL, ~1.6% premature error) before true basic equivalence (~pH 8.64 at 25.00 mL).',
         expectedEndpointVolume: 24.60,
+      },
+      weak: {
+        status: 'acceptable',
+        note: 'Transitions slightly early (~24.6 mL, ~1.6% premature error) before true basic equivalence (~pH 8.64 at 25.00 mL).',
+        expectedEndpointVolume: 24.60,
+      },
+      diprotic: {
+        status: 'optimal',
+        note: 'Ideal match for H₂SO₄ total neutralization. Neutral equivalence near pH 7.0 at 50.00 mL coincides with emerald green.',
+        expectedEndpointVolume: 50.00,
+      },
+      triprotic: {
+        status: 'acceptable',
+        note: 'Transitions across the H₂PO₄⁻/HPO₄²⁻ buffer midpoint (pKa2 = 7.20 at ~37.5 mL), between the 1st and 2nd equivalence points.',
+        expectedEndpointVolume: 37.50,
+      },
+      redox_oxalate: {
+        status: 'error',
+        note: 'Acid-base indicator only. Redox oxalate titration stays at pH ~1.0; use KMnO₄ self-indication.',
+        expectedEndpointVolume: 10.00,
       },
     },
   },
@@ -78,10 +128,35 @@ export const INDICATOR_PROFILES: Record<IndicatorType, IndicatorProfile> = {
         note: 'Redox-only reagent; it does not identify the acid-base equivalence point.',
         expectedEndpointVolume: 25.00,
       },
+      strong: {
+        status: 'error',
+        note: 'Redox-only reagent; it does not identify the acid-base equivalence point.',
+        expectedEndpointVolume: 25.00,
+      },
       acetic_acid: {
         status: 'error',
         note: 'Redox-only reagent; it does not identify the acid-base equivalence point.',
         expectedEndpointVolume: 25.00,
+      },
+      weak: {
+        status: 'error',
+        note: 'Redox-only reagent; it does not identify the acid-base equivalence point.',
+        expectedEndpointVolume: 25.00,
+      },
+      diprotic: {
+        status: 'error',
+        note: 'Redox-only reagent; it does not identify the H₂SO₄ equivalence point.',
+        expectedEndpointVolume: 50.00,
+      },
+      triprotic: {
+        status: 'error',
+        note: 'Redox-only reagent; it does not identify H₃PO₄ equivalence points.',
+        expectedEndpointVolume: 25.00,
+      },
+      redox_oxalate: {
+        status: 'error',
+        note: 'Starch is specific to iodometric titrations; KMnO₄ / oxalate is self-indicating.',
+        expectedEndpointVolume: 10.00,
       },
     },
   },
@@ -105,10 +180,35 @@ export const INDICATOR_PROFILES: Record<IndicatorType, IndicatorProfile> = {
         note: 'Redox self-indicator; it does not identify the acid-base equivalence point.',
         expectedEndpointVolume: 25.00,
       },
+      strong: {
+        status: 'error',
+        note: 'Redox self-indicator; it does not identify the acid-base equivalence point.',
+        expectedEndpointVolume: 25.00,
+      },
       acetic_acid: {
         status: 'error',
         note: 'Redox self-indicator; it does not identify the acid-base equivalence point.',
         expectedEndpointVolume: 25.00,
+      },
+      weak: {
+        status: 'error',
+        note: 'Redox self-indicator; it does not identify the acid-base equivalence point.',
+        expectedEndpointVolume: 25.00,
+      },
+      diprotic: {
+        status: 'error',
+        note: 'Redox self-indicator; it does not identify the H₂SO₄ equivalence point.',
+        expectedEndpointVolume: 50.00,
+      },
+      triprotic: {
+        status: 'error',
+        note: 'Redox self-indicator; it does not identify H₃PO₄ equivalence points.',
+        expectedEndpointVolume: 25.00,
+      },
+      redox_oxalate: {
+        status: 'optimal',
+        note: 'Optimal self-indicator! MnO₄⁻ is reduced to colorless Mn²⁺ until the 2:5 stoichiometric endpoint (10.00 mL), where the first excess drop turns pale pink.',
+        expectedEndpointVolume: 10.00,
       },
     },
   },
@@ -130,10 +230,35 @@ export const INDICATOR_PROFILES: Record<IndicatorType, IndicatorProfile> = {
         note: 'Triggers at the early entry of the HCl equivalence cliff (~24.8 mL, ~0.8% volumetric error). Acceptable in strong acid titrations.',
         expectedEndpointVolume: 24.80,
       },
+      strong: {
+        status: 'acceptable',
+        note: 'Triggers at the early entry of the HCl equivalence cliff (~24.8 mL, ~0.8% volumetric error). Acceptable in strong acid titrations.',
+        expectedEndpointVolume: 24.80,
+      },
       acetic_acid: {
         status: 'error',
         note: 'SEVERE MISMATCH ERROR! Acetic acid initial pH is 2.88; Methyl Orange turns yellow after only ~0.8 - 2.0 mL of NaOH (>92% error), failing completely.',
         expectedEndpointVolume: 1.20,
+      },
+      weak: {
+        status: 'error',
+        note: 'SEVERE MISMATCH ERROR! Acetic acid initial pH is 2.88; Methyl Orange turns yellow after only ~0.8 - 2.0 mL of NaOH (>92% error), failing completely.',
+        expectedEndpointVolume: 1.20,
+      },
+      diprotic: {
+        status: 'acceptable',
+        note: 'Triggers near the base of the H₂SO₄ 2× equivalence cliff (~49.6 mL). Acceptable for strong diprotic titration.',
+        expectedEndpointVolume: 49.60,
+      },
+      triprotic: {
+        status: 'optimal',
+        note: 'Optimal for detecting the 1st equivalence point of H₃PO₄ (pH ~4.6 at 25.00 mL, H₂PO₄⁻ formation).',
+        expectedEndpointVolume: 25.00,
+      },
+      redox_oxalate: {
+        status: 'error',
+        note: 'Acid-base indicator only. KMnO₄ / H₂C₂O₄ stays at pH ~1.0; use KMnO₄ self-indication.',
+        expectedEndpointVolume: 10.00,
       },
     },
   },
@@ -142,6 +267,17 @@ export const INDICATOR_PROFILES: Record<IndicatorType, IndicatorProfile> = {
 export const ACID_PROFILES: Record<AcidType, AcidProfile> = {
   hydrochloric_acid: {
     id: 'hydrochloric_acid',
+    name: 'Hydrochloric Acid',
+    formula: 'HCl',
+    molarity: 0.100,
+    volume: 25.0,
+    type: 'strong',
+    initialPh: 1.11,
+    equivalencePh: 7.00,
+    description: 'Strong monoprotic acid. Completely dissociates in aqueous solution. Steep pH transition at V_eq = 25.00 mL.',
+  },
+  strong: {
+    id: 'strong',
     name: 'Hydrochloric Acid',
     formula: 'HCl',
     molarity: 0.100,
@@ -163,14 +299,128 @@ export const ACID_PROFILES: Record<AcidType, AcidProfile> = {
     equivalencePh: 8.64,
     description: 'Weak carboxylic acid (Ka = 1.75 × 10⁻⁵). The activity-based model predicts a half-equivalence pH near 4.68 and a basic equivalence pH near 8.64 for 0.100 M solutions at 25 °C.',
   },
+  weak: {
+    id: 'weak',
+    name: 'Acetic Acid',
+    formula: 'CH3COOH',
+    molarity: 0.100,
+    volume: 25.0,
+    type: 'weak',
+    pKa: 4.76,
+    initialPh: 2.88,
+    equivalencePh: 8.64,
+    description: 'Weak carboxylic acid (Ka = 1.75 × 10⁻⁵). The activity-based model predicts a half-equivalence pH near 4.68 and a basic equivalence pH near 8.64 for 0.100 M solutions at 25 °C.',
+  },
+  diprotic: {
+    id: 'diprotic',
+    name: 'Sulfuric Acid',
+    formula: 'H₂SO₄',
+    molarity: 0.100,
+    volume: 25.0,
+    type: 'diprotic',
+    pKa: 1.92,
+    pKaValues: [1.92],
+    initialPh: 1.07,
+    equivalencePh: 7.01,
+    description: 'Diprotic acid (Ka1 strong, Ka2 = 1.2 × 10⁻²). Total neutralization requires 2× titrant (V_eq = 50.00 mL for 25 mL 0.100 M H₂SO₄ vs 0.100 M NaOH).',
+  },
+  triprotic: {
+    id: 'triprotic',
+    name: 'Phosphoric Acid',
+    formula: 'H₃PO₄',
+    molarity: 0.100,
+    volume: 25.0,
+    type: 'triprotic',
+    pKa: 2.15,
+    pKaValues: [2.15, 7.20, 12.35],
+    initialPh: 1.62,
+    equivalencePh: 4.68,
+    description: 'Triprotic weak acid (pKa1 = 2.15, pKa2 = 7.20, pKa3 = 12.35). Exhibits three stepped equivalence points at 1× (25 mL), 2× (50 mL), and 3× (75 mL).',
+  },
+  redox_oxalate: {
+    id: 'redox_oxalate',
+    name: 'Oxalic Acid (Redox)',
+    formula: 'H₂C₂O₄',
+    molarity: 0.100,
+    volume: 25.0,
+    type: 'redox_oxalate',
+    initialPh: 1.00,
+    equivalencePh: 1.15,
+    description: 'Redox titration: 2 MnO₄⁻ + 5 C₂O₄²⁻ + 16 H⁺ → 2 Mn²⁺ + 10 CO₂ + 8 H₂O in acidic medium (pH ~1.0). Self-indicating KMnO₄ endpoint at 2/5 stoichiometry (10.00 mL).',
+  },
 };
+
+function normalizeAcidType(
+  acidType: AcidType
+): 'strong' | 'weak' | 'diprotic' | 'triprotic' | 'redox_oxalate' {
+  if (acidType === 'hydrochloric_acid' || acidType === 'strong') return 'strong';
+  if (acidType === 'acetic_acid' || acidType === 'weak') return 'weak';
+  return acidType;
+}
+
+export function calculateEquivalenceVolume(
+  acidMl: number = 25.0,
+  acidMolarity: number = 0.100,
+  baseMolarity: number = 0.100,
+  acidType: AcidType = 'hydrochloric_acid'
+): number {
+  if (
+    !Number.isFinite(acidMl) ||
+    !Number.isFinite(acidMolarity) ||
+    !Number.isFinite(baseMolarity) ||
+    acidMl <= 0 ||
+    acidMolarity < 0 ||
+    baseMolarity <= 0
+  ) {
+    throw new RangeError('Acid volume and titrant concentration must be positive, and analyte concentration non-negative.');
+  }
+
+  const baseEq = (acidMl * acidMolarity) / baseMolarity;
+  const kind = normalizeAcidType(acidType);
+
+  switch (kind) {
+    case 'diprotic':
+      return 2 * baseEq;
+    case 'triprotic':
+      return 3 * baseEq;
+    case 'redox_oxalate':
+      return (2 / 5) * baseEq;
+    case 'strong':
+    case 'weak':
+    default:
+      return baseEq;
+  }
+}
+
+export function getEquivalenceVolumes(
+  acidMl: number = 25.0,
+  acidMolarity: number = 0.100,
+  baseMolarity: number = 0.100,
+  acidType: AcidType = 'hydrochloric_acid'
+): number[] {
+  const baseEq = (acidMl * acidMolarity) / baseMolarity;
+  const kind = normalizeAcidType(acidType);
+
+  switch (kind) {
+    case 'diprotic':
+      return [2 * baseEq];
+    case 'triprotic':
+      return [baseEq, 2 * baseEq, 3 * baseEq];
+    case 'redox_oxalate':
+      return [(2 / 5) * baseEq];
+    case 'strong':
+    case 'weak':
+    default:
+      return [baseEq];
+  }
+}
 
 const DAVIES_A = 0.509;
 const DAVIES_MAX_IONIC_STRENGTH = 0.5;
 
-function daviesActivityCoefficient(ionicStrength: number): number {
+function daviesActivityCoefficient(ionicStrength: number, charge: number = 1): number {
   const sqrtI = Math.sqrt(ionicStrength);
-  const logGamma = -DAVIES_A * (sqrtI / (1 + sqrtI) - 0.3 * ionicStrength);
+  const logGamma = -DAVIES_A * charge * charge * (sqrtI / (1 + sqrtI) - 0.3 * ionicStrength);
   return 10 ** logGamma;
 }
 
@@ -241,8 +491,17 @@ export function calculateTitrationPh(
   const analyticalAcidConcentration = (acidMl / 1000) * acidMolarity / totalVolumeL;
   const sodiumConcentration = (dispensedBaseMl / 1000) * baseMolarity / totalVolumeL;
   const kw = 1.0e-14;
+  const kind = normalizeAcidType(acidType);
 
-  if (acidType === 'hydrochloric_acid') {
+  if (kind === 'redox_oxalate') {
+    // 2 MnO4- + 5 C2O4^2- + 16 H+ -> 2 Mn2+ + 10 CO2 + 8 H2O
+    // Performed in excess sulfuric acid medium (~0.10 M H+ => pH ~1.0 before/at endpoint)
+    const mediumAcidMolarity = 0.10;
+    const dilutedHydrogenConc = Math.max(1e-6, mediumAcidMolarity * (acidMl / (acidMl + dispensedBaseMl)));
+    return -Math.log10(dilutedHydrogenConc);
+  }
+
+  if (kind === 'strong') {
     const chlorideConcentration = analyticalAcidConcentration;
     const initialIonicStrength = Math.max(sodiumConcentration, chlorideConcentration, 1e-12);
 
@@ -255,6 +514,88 @@ export function calculateTitrationPh(
           hydrogenConcentration + sodiumConcentration - hydroxideConcentration - chlorideConcentration,
         ionicStrength:
           (hydrogenConcentration + sodiumConcentration + hydroxideConcentration + chlorideConcentration) / 2,
+      };
+    }, initialIonicStrength);
+  }
+
+  if (kind === 'diprotic') {
+    // H2SO4: Ka1 strong (complete), Ka2 = 1.2e-2
+    const ka2 = 1.2e-2;
+    const initialIonicStrength = Math.max(sodiumConcentration, 1.5 * analyticalAcidConcentration, 1e-12);
+
+    return solveActivityBasedPh((ph, gamma1) => {
+      const gamma2 = gamma1 ** 4;
+      const hydrogenActivity = 10 ** -ph;
+      const hydrogenConcentration = hydrogenActivity / gamma1;
+      const hydroxideConcentration = (kw / hydrogenActivity) / gamma1;
+
+      // Ka2 = (a_H+ * gamma2 * [SO4^2-]) / (gamma1 * [HSO4-])
+      const denom = hydrogenActivity * gamma2 + ka2 * gamma1;
+      const bisulfateConcentration = analyticalAcidConcentration * (hydrogenActivity * gamma2) / denom;
+      const sulfateConcentration = analyticalAcidConcentration * (ka2 * gamma1) / denom;
+
+      return {
+        chargeBalance:
+          hydrogenConcentration +
+          sodiumConcentration -
+          hydroxideConcentration -
+          bisulfateConcentration -
+          2 * sulfateConcentration,
+        ionicStrength:
+          (hydrogenConcentration +
+            sodiumConcentration +
+            hydroxideConcentration +
+            bisulfateConcentration +
+            4 * sulfateConcentration) /
+          2,
+      };
+    }, initialIonicStrength);
+  }
+
+  if (kind === 'triprotic') {
+    // H3PO4: pKa1 = 2.15, pKa2 = 7.20, pKa3 = 12.35
+    const ka1 = 10 ** -2.15;
+    const ka2 = 10 ** -7.20;
+    const ka3 = 10 ** -12.35;
+    const initialIonicStrength = Math.max(sodiumConcentration, analyticalAcidConcentration, 1e-12);
+
+    return solveActivityBasedPh((ph, gamma1) => {
+      const gamma2 = gamma1 ** 4;
+      const gamma3 = gamma1 ** 9;
+      const hydrogenActivity = 10 ** -ph;
+      const hydrogenConcentration = hydrogenActivity / gamma1;
+      const hydroxideConcentration = (kw / hydrogenActivity) / gamma1;
+
+      // Activity-corrected three-proton alpha fractions:
+      // [H2PO4-]/[H3PO4] = Ka1 / (a_H+ * gamma1)
+      // [HPO4^2-]/[H3PO4] = Ka1*Ka2 / (a_H+^2 * gamma2)
+      // [PO4^3-]/[H3PO4] = Ka1*Ka2*Ka3 / (a_H+^3 * gamma3)
+      const t0 = hydrogenActivity ** 3 * gamma1 * gamma2 * gamma3;
+      const t1 = ka1 * hydrogenActivity ** 2 * gamma2 * gamma3;
+      const t2 = ka1 * ka2 * hydrogenActivity * gamma1 * gamma3;
+      const t3 = ka1 * ka2 * ka3 * gamma1 * gamma2;
+      const denom = t0 + t1 + t2 + t3;
+
+      const h2po4 = analyticalAcidConcentration * (t1 / denom);
+      const hpo4 = analyticalAcidConcentration * (t2 / denom);
+      const po4 = analyticalAcidConcentration * (t3 / denom);
+
+      return {
+        chargeBalance:
+          hydrogenConcentration +
+          sodiumConcentration -
+          hydroxideConcentration -
+          h2po4 -
+          2 * hpo4 -
+          3 * po4,
+        ionicStrength:
+          (hydrogenConcentration +
+            sodiumConcentration +
+            hydroxideConcentration +
+            h2po4 +
+            4 * hpo4 +
+            9 * po4) /
+          2,
       };
     }, initialIonicStrength);
   }
@@ -393,7 +734,8 @@ function interpolateIndicatorColor(spec: IndicatorInterpolationSpec): PhColorPro
 export function getIndicatorColor(
   indicatorType: IndicatorType = 'phenolphthalein',
   ph: number,
-  isLocalBurst: boolean = false
+  isLocalBurst: boolean = false,
+  redoxContext?: { dispensedVolume: number; equivalenceVolume: number }
 ): PhColorProfile {
   if (indicatorType === 'bromothymol_blue') {
     if (isLocalBurst) {
@@ -454,21 +796,61 @@ export function getIndicatorColor(
   }
 
   if (indicatorType === 'kmno4') {
-    return isLocalBurst
-      ? {
-          hex: '#e879f9',
-          cssRgba: 'rgba(232, 121, 249, 0.84)',
-          threeColor: 0xe879f9,
-          opacity: 0.84,
-          description: 'Localized pink permanganate plume at drop impact',
-        }
-      : {
-          hex: '#7e22ce',
-          cssRgba: 'rgba(126, 34, 206, 0.78)',
-          threeColor: 0x7e22ce,
-          opacity: 0.78,
-          description: 'Purple permanganate (redox self-indicator)',
+    if (isLocalBurst) {
+      return {
+        hex: '#e879f9',
+        cssRgba: 'rgba(232, 121, 249, 0.84)',
+        threeColor: 0xe879f9,
+        opacity: 0.84,
+        description: 'Localized pink permanganate plume at drop impact',
+      };
+    }
+
+    if (redoxContext) {
+      const excess = redoxContext.dispensedVolume - redoxContext.equivalenceVolume;
+      if (excess < -0.05) {
+        return {
+          hex: '#f5f2e9',
+          cssRgba: 'rgba(245, 242, 233, 0.72)',
+          threeColor: 0xf5f2e9,
+          opacity: 0.72,
+          description: 'Colorless reduced Mn²⁺ solution (before KMnO₄ endpoint)',
         };
+      }
+      if (excess <= 0.35) {
+        return {
+          hex: '#f5d0fe',
+          cssRgba: 'rgba(245, 208, 254, 0.80)',
+          threeColor: 0xf5d0fe,
+          opacity: 0.80,
+          description: 'Faint persistent pale-pink (KMnO₄ self-indicator endpoint)',
+        };
+      }
+      const t = Math.max(0, Math.min(1, (excess - 0.35) / 1.65));
+      const rgb = lerpRgb(hexToRgb('#f5d0fe'), hexToRgb('#7e22ce'), t);
+      const r = Math.max(0, Math.min(255, Math.round(rgb[0])));
+      const g = Math.max(0, Math.min(255, Math.round(rgb[1])));
+      const b = Math.max(0, Math.min(255, Math.round(rgb[2])));
+      const opacity = Number(lerp(0.80, 0.88, t).toFixed(2));
+      return {
+        hex: rgbToHex(r, g, b),
+        cssRgba: `rgba(${r}, ${g}, ${b}, ${opacity})`,
+        threeColor: (r << 16) | (g << 8) | b,
+        opacity,
+        description:
+          t >= 0.9
+            ? 'Deep purple excess permanganate (KMnO₄ overshot)'
+            : 'Magenta-purple excess permanganate (past KMnO₄ endpoint)',
+      };
+    }
+
+    return {
+      hex: '#7e22ce',
+      cssRgba: 'rgba(126, 34, 206, 0.78)',
+      threeColor: 0x7e22ce,
+      opacity: 0.78,
+      description: 'Purple permanganate (redox self-indicator)',
+    };
   }
 
   if (indicatorType === 'methyl_orange') {

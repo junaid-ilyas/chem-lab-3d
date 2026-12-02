@@ -2,7 +2,14 @@ export type ExperimentType = 'titration' | 'salt' | 'crystallization' | 'distill
 
 export type FlowMode = 'CLOSED' | 'DROPWISE' | 'STREAM';
 
-export type AcidType = 'hydrochloric_acid' | 'acetic_acid';
+export type AcidType =
+  | 'hydrochloric_acid'
+  | 'acetic_acid'
+  | 'strong'
+  | 'weak'
+  | 'diprotic'
+  | 'triprotic'
+  | 'redox_oxalate';
 
 export interface AcidProfile {
   id: AcidType;
@@ -10,8 +17,9 @@ export interface AcidProfile {
   formula: string;
   molarity: number;
   volume: number;
-  type: 'strong' | 'weak';
+  type: 'strong' | 'weak' | 'diprotic' | 'triprotic' | 'redox_oxalate';
   pKa?: number;
+  pKaValues?: number[];
   initialPh: number;
   equivalencePh: number;
   description: string;

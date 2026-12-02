@@ -1,5 +1,11 @@
 import React, { useMemo, useState, useRef, useCallback } from 'react';
-import { calculateTitrationPh, INDICATOR_PROFILES } from '../services/chemistryKinetics';
+import {
+  ACID_PROFILES,
+  calculateEquivalenceVolume,
+  calculateTitrationPh,
+  getEquivalenceVolumes,
+  INDICATOR_PROFILES,
+} from '../services/chemistryKinetics';
 import { AcidType, IndicatorType } from '../types/lab';
 import { Activity, Maximize2, Minimize2, TrendingUp } from 'lucide-react';
 
@@ -53,10 +59,45 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
   const plotWidth = width - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
 
+  const isWeak = acidType === 'acetic_acid' || acidType === 'weak';
+  const isDiprotic = acidType === 'diprotic';
+  const isTriprotic = acidType === 'triprotic';
+  const isRedox = acidType === 'redox_oxalate';
+
+  const effectiveEquivalenceVolume = useMemo(() => {
+    if (isDiprotic || isTriprotic || isRedox) {
+      return calculateEquivalenceVolume(acidVolume, acidConcentration, baseConcentration, acidType);
+    }
+    return equivalenceVolume;
+  }, [isDiprotic, isTriprotic, isRedox, acidVolume, acidConcentration, baseConcentration, acidType, equivalenceVolume]);
+
+  const equivalenceVolumes = useMemo(() => {
+    if (isDiprotic || isTriprotic || isRedox) {
+      return getEquivalenceVolumes(acidVolume, acidConcentration, baseConcentration, acidType);
+    }
+    return [effectiveEquivalenceVolume];
+  }, [isDiprotic, isTriprotic, isRedox, acidVolume, acidConcentration, baseConcentration, acidType, effectiveEquivalenceVolume]);
+
   // Max bounds
-  const maxVolume = 50.0;
+  const maxVolume = useMemo(() => {
+    if (isTriprotic) return Math.max(85.0, Math.ceil((effectiveEquivalenceVolume * 1.15) / 10) * 10);
+    if (isDiprotic) return Math.max(60.0, Math.ceil((effectiveEquivalenceVolume * 1.2) / 10) * 10);
+    return 50.0;
+  }, [isTriprotic, isDiprotic, effectiveEquivalenceVolume]);
+
   const maxPh = 14.0;
   const maxDerivative = 45.0; // pH/mL scale for derivative peak
+
+  const volumeTicks = useMemo(() => {
+    if (maxVolume <= 50) return [0, 10, 20, 30, 40, 50];
+    if (maxVolume <= 60) return [0, 10, 20, 30, 40, 50, 60];
+    const step = 15;
+    const ticks: number[] = [];
+    for (let v = 0; v <= maxVolume; v += step) {
+      ticks.push(v);
+    }
+    return ticks;
+  }, [maxVolume]);
 
   // Helper coordinate mappers
   const getX = (vol: number) => padding.left + (vol / maxVolume) * plotWidth;
@@ -66,7 +107,7 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
 
   // Generate reference theoretical curve path
   const theoreticalPath = useMemo(() => {
-    const steps = 100;
+    const steps = isTriprotic || isDiprotic ? 160 : 100;
     let path = '';
     for (let i = 0; i <= steps; i++) {
       const v = (i / steps) * maxVolume;
@@ -77,11 +118,11 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
       else path += ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
     }
     return path;
-  }, [acidType, acidVolume, acidConcentration, baseConcentration]);
+  }, [acidType, acidVolume, acidConcentration, baseConcentration, maxVolume, isTriprotic, isDiprotic]);
 
   // Generate reference theoretical derivative curve path
   const theoreticalDerivativePath = useMemo(() => {
-    const steps = 100;
+    const steps = isTriprotic || isDiprotic ? 160 : 100;
     let path = '';
     for (let i = 0; i <= steps; i++) {
       const v = (i / steps) * maxVolume;
@@ -96,7 +137,7 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
       else path += ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
     }
     return path;
-  }, [acidType, acidVolume, acidConcentration, baseConcentration]);
+  }, [acidType, acidVolume, acidConcentration, baseConcentration, maxVolume, isTriprotic, isDiprotic]);
 
   // Generate student history path up to current dispensed volume
   const studentPath = useMemo(() => {
@@ -214,9 +255,11 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
 
   const currentX = getX(Math.min(maxVolume, currentDispensedVolume));
   const currentY = chartMode === 'standard' ? getY(currentPh) : getYDerivative(instDerivative);
-  const eqX = getX(equivalenceVolume);
-  const halfEqX = getX(equivalenceVolume / 2);
-  const isWeak = acidType === 'acetic_acid';
+  const eqX = getX(Math.min(maxVolume, effectiveEquivalenceVolume));
+  const halfEqX = getX(effectiveEquivalenceVolume / 2);
+  const acidDisplayLabel = isRedox
+    ? 'H₂C₂O₄ (Redox)'
+    : ACID_PROFILES[acidType]?.formula ?? (isWeak ? 'CH₃COOH' : 'HCl');
 
   const indicatorProfile = INDICATOR_PROFILES[indicatorType] || INDICATOR_PROFILES.phenolphthalein;
   const hasPhTransition = !indicatorProfile.isRedoxOnly;
@@ -268,7 +311,7 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
               </span>
             </span>
           ) : (
-            <span>{isWeak ? 'CH₃COOH' : 'HCl'}</span>
+            <span>{acidDisplayLabel}</span>
           )}
         </div>
 
@@ -353,8 +396,8 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
           })
         )}
 
-        {/* Vertical Volume lines: 0, 10, 20, 30, 40, 50 */}
-        {[0, 10, 20, 30, 40, 50].map((volVal) => {
+        {/* Vertical Volume lines */}
+        {volumeTicks.map((volVal) => {
           const x = getX(volVal);
           return (
             <line
@@ -368,6 +411,28 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
             />
           );
         })}
+
+        {/* Redox Endpoint Self-Indicator Transition Zone */}
+        {chartMode === 'standard' && isRedox && !isUnknownMode && (
+          <g className="redox-endpoint-zone">
+            <rect
+              x={eqX}
+              y={padding.top}
+              width={Math.max(0, padding.left + plotWidth - eqX)}
+              height={plotHeight}
+              fill="#a855f7"
+              opacity={0.12}
+            />
+            <text
+              x={padding.left + plotWidth - 3}
+              y={padding.top + 10}
+              textAnchor="end"
+              className="text-[7.5px] font-mono fill-purple-800 font-semibold select-none"
+            >
+              KMnO₄ Pink → Purple Excess
+            </text>
+          </g>
+        )}
 
         {/* Standard Mode: Active Indicator Transition Band */}
         {chartMode === 'standard' && (
@@ -429,31 +494,86 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
           </>
         )}
 
-        {/* Vertical Dashed Equivalence Point Marker (Hidden in Unknown Mode) */}
-        {!isUnknownMode && (
+        {/* Vertical Dashed Equivalence Point Markers (Hidden in Unknown Mode) */}
+        {!isUnknownMode && isTriprotic ? (
+          <>
+            {equivalenceVolumes.map((vEq, idx) => {
+              const xPos = getX(Math.min(maxVolume, vEq));
+              return (
+                <g key={`tri-eq-${idx}`}>
+                  <line
+                    x1={xPos}
+                    y1={padding.top}
+                    x2={xPos}
+                    y2={padding.top + plotHeight}
+                    stroke={chartMode === 'standard' ? '#ea580c' : '#0891b2'}
+                    strokeWidth="1.25"
+                    strokeDasharray="3 3"
+                  />
+                  <text
+                    x={xPos + 2}
+                    y={padding.top + plotHeight - 6 - idx * 10}
+                    className={`text-[7.5px] font-mono font-bold ${
+                      chartMode === 'standard' ? 'fill-orange-700' : 'fill-cyan-800'
+                    }`}
+                  >
+                    V{idx + 1} {vEq.toFixed(0)}mL
+                  </text>
+                </g>
+              );
+            })}
+            {chartMode === 'standard' &&
+              [0.5, 1.5].map((mult, idx) => {
+                const vBuf = equivalenceVolumes[0] * mult;
+                const bx = getX(Math.min(maxVolume, vBuf));
+                return (
+                  <g key={`tri-buf-${idx}`}>
+                    <line
+                      x1={bx}
+                      y1={padding.top}
+                      x2={bx}
+                      y2={padding.top + plotHeight}
+                      stroke="#8b5cf6"
+                      strokeWidth="0.9"
+                      strokeDasharray="2 2"
+                      opacity={0.75}
+                    />
+                    <text x={bx + 2} y={padding.top + 11} className="text-[7px] font-mono fill-purple-700 font-bold">
+                      pKa{idx + 1}
+                    </text>
+                  </g>
+                );
+              })}
+          </>
+        ) : !isUnknownMode ? (
           <>
             <line
               x1={eqX}
               y1={padding.top}
               x2={eqX}
               y2={padding.top + plotHeight}
-              stroke={chartMode === 'standard' ? '#ea580c' : '#0891b2'}
+              stroke={isRedox ? '#9333ea' : chartMode === 'standard' ? '#ea580c' : '#0891b2'}
               strokeWidth="1.5"
               strokeDasharray="3 3"
             />
             <text
-              x={eqX + 4}
+              x={eqX + 4 > padding.left + plotWidth - 52 ? eqX - 4 : eqX + 4}
               y={padding.top + plotHeight - 12}
+              textAnchor={eqX + 4 > padding.left + plotWidth - 52 ? 'end' : 'start'}
               className={`text-[9px] font-mono font-bold ${
-                chartMode === 'standard' ? 'fill-orange-700' : 'fill-cyan-800'
+                isRedox
+                  ? 'fill-purple-800'
+                  : chartMode === 'standard'
+                  ? 'fill-orange-700'
+                  : 'fill-cyan-800'
               }`}
             >
               {chartMode === 'standard'
-                ? `Veq ${equivalenceVolume.toFixed(1)}mL`
-                : `dpH/dV Peak: ${equivalenceVolume.toFixed(1)}mL`}
+                ? `Veq ${effectiveEquivalenceVolume.toFixed(1)}mL`
+                : `dpH/dV Peak: ${effectiveEquivalenceVolume.toFixed(1)}mL`}
             </text>
           </>
-        )}
+        ) : null}
 
         {/* Reference Curve (Dotted guideline, hidden in Unknown Mode) */}
         {!isUnknownMode ? (
@@ -595,8 +715,10 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
                 ? Math.min(padding.top + plotHeight - boxH, hoverData.svgY + 8)
                 : Math.max(padding.top + 2, hoverData.svgY - boxH - 6);
 
-              const isNearEq = Math.abs(hoverData.volumeMl - equivalenceVolume) < 0.35 && !isUnknownMode;
-              const isNearHalfEq = isWeak && Math.abs(hoverData.volumeMl - equivalenceVolume / 2) < 0.35 && !isUnknownMode;
+              const isNearEq =
+                equivalenceVolumes.some((vEq) => Math.abs(hoverData.volumeMl - vEq) < 0.45) && !isUnknownMode;
+              const isNearHalfEq =
+                isWeak && Math.abs(hoverData.volumeMl - effectiveEquivalenceVolume / 2) < 0.35 && !isUnknownMode;
 
               return (
                 <g transform={`translate(${boxX}, ${boxY})`}>

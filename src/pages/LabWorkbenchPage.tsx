@@ -1,8 +1,9 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
-import { ArrowRight, ChevronRight, Loader2, X } from 'lucide-react';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowRight, ChevronRight, Loader2, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { ApparatusCatalog } from '../components/ApparatusCatalog';
 import { CanvasErrorBoundary } from '../components/CanvasErrorBoundary';
+import { LabCopilotDrawer } from '../components/LabCopilotDrawer';
 import { LabHeader } from '../components/LabHeader';
 import { ModalDialog } from '../components/ModalDialog';
 import { RigStatusBanner } from '../components/RigStatusBanner';
@@ -40,6 +41,9 @@ interface RouteShellProps {
   isMuted: boolean;
   userName: string | null;
   saveState: 'idle' | 'saving' | 'saved' | 'error';
+  isCopilotOpen: boolean;
+  onOpenCopilot: () => void;
+  onCloseCopilot: () => void;
   onSaveSnapshot: (snapshot: LabRunPayload) => void;
   onToggleApparatusBuilder: () => void;
   onOpenApparatusDrawer: () => void;
@@ -47,10 +51,46 @@ interface RouteShellProps {
   onToggleMute: () => void;
 }
 
-function LabBreadcrumbBar({ experimentId }: { experimentId: ExperimentType }) {
+interface LabCopilotBenchWidgetProps {
+  experiment: ExperimentType;
+  isUnknownExam: boolean;
+  telemetrySummary: string;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+const LabCopilotBenchWidget: React.FC<LabCopilotBenchWidgetProps> = ({
+  experiment,
+  isUnknownExam,
+  telemetrySummary,
+  isOpen,
+  onClose,
+}) => (
+  <LabCopilotDrawer
+    isOpen={isOpen}
+    onClose={onClose}
+    experiment={experiment}
+    isUnknownExam={isUnknownExam}
+    telemetrySummary={telemetrySummary}
+  />
+);
+
+interface LabBreadcrumbBarProps {
+  experimentId: ExperimentType;
+  isUnknownExam: boolean;
+  isCopilotOpen: boolean;
+  onToggleCopilot: () => void;
+}
+
+function LabBreadcrumbBar({
+  experimentId,
+  isUnknownExam,
+  isCopilotOpen,
+  onToggleCopilot,
+}: LabBreadcrumbBarProps) {
   const descriptor = EXPERIMENT_CATALOG.find((e) => e.id === experimentId);
   return (
-    <div className="h-9 border-b border-[#cdc7b5] px-4 flex items-center justify-between bg-[#f5f2e9] shrink-0 text-xs font-mono text-neutral-700">
+    <div className="h-9 border-b border-[#cdc7b5] px-4 flex items-center justify-between gap-3 bg-[#f5f2e9] shrink-0 text-xs font-mono text-neutral-700">
       <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap">
         <Link to="/" className="hover:text-[#d94813] transition-colors">
           Home
@@ -65,13 +105,44 @@ function LabBreadcrumbBar({ experimentId }: { experimentId: ExperimentType }) {
         </span>
       </div>
 
-      <Link
-        to="/#experiments"
-        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#d94813] hover:underline whitespace-nowrap shrink-0"
-      >
-        Switch Practical
-        <ArrowRight className="w-3 h-3" />
-      </Link>
+      <div className="flex items-center gap-3 shrink-0">
+        <Link
+          to="/#experiments"
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#d94813] hover:underline whitespace-nowrap shrink-0"
+        >
+          Switch Practical
+          <ArrowRight className="w-3 h-3" />
+        </Link>
+
+        <span className="h-4 w-px bg-[#cdc7b5]" aria-hidden="true" />
+
+        <button
+          type="button"
+          onClick={onToggleCopilot}
+          aria-expanded={isCopilotOpen}
+          aria-label={isCopilotOpen ? 'Close Socratic AI Lab Copilot' : 'Open Socratic AI Lab Copilot'}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-sans font-semibold border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] ${
+            isCopilotOpen
+              ? 'bg-[#d94813] text-white border-[#d94813]'
+              : 'bg-[#141416] text-[#f5f2e9] border-[#141416] hover:bg-neutral-800 hover:border-[#d94813]'
+          }`}
+        >
+          <Sparkles className={`w-3 h-3 ${isCopilotOpen ? 'text-white' : 'text-[#d94813]'}`} />
+          <span>AI Copilot</span>
+          {isUnknownExam && (
+            <span
+              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-mono ${
+                isCopilotOpen
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[#d94813]/25 text-[#ff936b]'
+              }`}
+            >
+              <ShieldCheck className="w-2.5 h-2.5" />
+              Safe
+            </span>
+          )}
+        </button>
+      </div>
     </div>
   );
 }
@@ -83,6 +154,9 @@ const TitrationRouteShell: React.FC<RouteShellProps> = ({
   isMuted,
   userName,
   saveState,
+  isCopilotOpen,
+  onOpenCopilot,
+  onCloseCopilot,
   onSaveSnapshot,
   onToggleApparatusBuilder,
   onOpenApparatusDrawer,
@@ -90,6 +164,11 @@ const TitrationRouteShell: React.FC<RouteShellProps> = ({
   onToggleMute,
 }) => {
   const lab = useTitrationLab();
+  const isUnknownExam = lab.labMode === 'unknown_challenge';
+  const ts = lab.titrationState;
+  const copilotTelemetry = isUnknownExam
+    ? `Dispensed ${ts.dispensedVolume.toFixed(2)} mL titrant; indicator ${ts.indicator}; live pH ${lab.currentPh.toFixed(2)}; flow ${ts.flowMode}; stirring ${ts.isStirring ? 'on' : 'off'}; integrity ${lab.integrityScore}/100.`
+    : `Analyte ${ts.acidType === 'acetic_acid' ? 'CH3COOH' : 'HCl'}; dispensed ${ts.dispensedVolume.toFixed(2)} mL NaOH; indicator ${ts.indicator}; live pH ${lab.currentPh.toFixed(2)}; flow ${ts.flowMode}; integrity ${lab.integrityScore}/100.`;
 
   const buildSnapshot = (): LabRunPayload => {
     const s = lab.titrationState;
@@ -140,7 +219,12 @@ const TitrationRouteShell: React.FC<RouteShellProps> = ({
         onOpenNotebook={() => lab.setIsNotebookOpen(true)}
         onOpenDossier={() => lab.setIsDossierOpen(true)}
       />
-      <LabBreadcrumbBar experimentId="titration" />
+      <LabBreadcrumbBar
+        experimentId="titration"
+        isUnknownExam={isUnknownExam}
+        isCopilotOpen={isCopilotOpen}
+        onToggleCopilot={() => (isCopilotOpen ? onCloseCopilot() : onOpenCopilot())}
+      />
       <CanvasErrorBoundary experiment={experiment}>
         <Suspense fallback={<WorkspaceFallback />}>
           <TitrationWorkspace
@@ -158,6 +242,13 @@ const TitrationRouteShell: React.FC<RouteShellProps> = ({
           />
         </Suspense>
       </CanvasErrorBoundary>
+      <LabCopilotBenchWidget
+        experiment="titration"
+        isUnknownExam={isUnknownExam}
+        telemetrySummary={copilotTelemetry}
+        isOpen={isCopilotOpen}
+        onClose={onCloseCopilot}
+      />
     </>
   );
 };
@@ -169,6 +260,9 @@ const SaltRouteShell: React.FC<RouteShellProps> = ({
   isMuted,
   userName,
   saveState,
+  isCopilotOpen,
+  onOpenCopilot,
+  onCloseCopilot,
   onSaveSnapshot,
   onToggleApparatusBuilder,
   onOpenApparatusDrawer,
@@ -176,6 +270,11 @@ const SaltRouteShell: React.FC<RouteShellProps> = ({
   onToggleMute,
 }) => {
   const lab = useSaltAnalysisLab();
+  const isUnknownExam = lab.isUnknownSaltMode;
+  const ss = lab.saltState;
+  const copilotTelemetry = isUnknownExam
+    ? `Active tube #${ss.activeTubeIndex + 1}; protocol step ${ss.protocolStep}; flame observation ${ss.flameLabel || 'none'}; integrity ${ss.integrityScore}/100.`
+    : `Sample ${ss.activeSaltCode}; tube #${ss.activeTubeIndex + 1}; protocol step ${ss.protocolStep}; flame ${ss.flameLabel || 'none'}; integrity ${ss.integrityScore}/100.`;
 
   const buildSnapshot = (): LabRunPayload => {
     const s = lab.saltState;
@@ -222,7 +321,12 @@ const SaltRouteShell: React.FC<RouteShellProps> = ({
         onOpenNotebook={noop}
         onOpenDossier={noop}
       />
-      <LabBreadcrumbBar experimentId="salt" />
+      <LabBreadcrumbBar
+        experimentId="salt"
+        isUnknownExam={isUnknownExam}
+        isCopilotOpen={isCopilotOpen}
+        onToggleCopilot={() => (isCopilotOpen ? onCloseCopilot() : onOpenCopilot())}
+      />
       <CanvasErrorBoundary experiment={experiment}>
         <Suspense fallback={<WorkspaceFallback />}>
           <SaltWorkspace
@@ -240,6 +344,13 @@ const SaltRouteShell: React.FC<RouteShellProps> = ({
           />
         </Suspense>
       </CanvasErrorBoundary>
+      <LabCopilotBenchWidget
+        experiment="salt"
+        isUnknownExam={isUnknownExam}
+        telemetrySummary={copilotTelemetry}
+        isOpen={isCopilotOpen}
+        onClose={onCloseCopilot}
+      />
     </>
   );
 };
@@ -251,6 +362,9 @@ const CrystallizationRouteShell: React.FC<RouteShellProps> = ({
   isMuted,
   userName,
   saveState,
+  isCopilotOpen,
+  onOpenCopilot,
+  onCloseCopilot,
   onSaveSnapshot,
   onToggleApparatusBuilder,
   onOpenApparatusDrawer,
@@ -258,6 +372,11 @@ const CrystallizationRouteShell: React.FC<RouteShellProps> = ({
   onToggleMute,
 }) => {
   const lab = useCrystallizationLab(true);
+  const isUnknownExam = lab.isUnknownMode;
+  const cs = lab.crystallizationState;
+  const copilotTelemetry = isUnknownExam
+    ? `Temp ${cs.temperatureC.toFixed(1)} C; solvent ${cs.solventVolumeMl.toFixed(1)} mL; burner ${cs.burnerIntensity}; cooling ${cs.coolingMode}; crystallized ${cs.crystallizedMassG.toFixed(2)} g; filtration ${cs.filtrationStatus}; recovered ${cs.collectedCrystalMassG.toFixed(2)} g.`
+    : `Solute ${cs.solute}; temp ${cs.temperatureC.toFixed(1)} C; solvent ${cs.solventVolumeMl.toFixed(1)} mL; cooling ${cs.coolingMode}; crystallized ${cs.crystallizedMassG.toFixed(2)} g; filtration ${cs.filtrationStatus}.`;
 
   const buildSnapshot = (): LabRunPayload => {
     const s = lab.crystallizationState;
@@ -302,7 +421,12 @@ const CrystallizationRouteShell: React.FC<RouteShellProps> = ({
         onOpenNotebook={noop}
         onOpenDossier={noop}
       />
-      <LabBreadcrumbBar experimentId="crystallization" />
+      <LabBreadcrumbBar
+        experimentId="crystallization"
+        isUnknownExam={isUnknownExam}
+        isCopilotOpen={isCopilotOpen}
+        onToggleCopilot={() => (isCopilotOpen ? onCloseCopilot() : onOpenCopilot())}
+      />
       <CanvasErrorBoundary experiment={experiment}>
         <Suspense fallback={<WorkspaceFallback />}>
           <CrystallizationWorkspace
@@ -320,6 +444,13 @@ const CrystallizationRouteShell: React.FC<RouteShellProps> = ({
           />
         </Suspense>
       </CanvasErrorBoundary>
+      <LabCopilotBenchWidget
+        experiment="crystallization"
+        isUnknownExam={isUnknownExam}
+        telemetrySummary={copilotTelemetry}
+        isOpen={isCopilotOpen}
+        onClose={onCloseCopilot}
+      />
     </>
   );
 };
@@ -331,6 +462,9 @@ const DistillationRouteShell: React.FC<RouteShellProps> = ({
   isMuted,
   userName,
   saveState,
+  isCopilotOpen,
+  onOpenCopilot,
+  onCloseCopilot,
   onSaveSnapshot,
   onToggleApparatusBuilder,
   onOpenApparatusDrawer,
@@ -338,6 +472,11 @@ const DistillationRouteShell: React.FC<RouteShellProps> = ({
   onToggleMute,
 }) => {
   const lab = useDistillationLab(true);
+  const isUnknownExam = lab.isUnknownDistillationMode;
+  const ds = lab.distillationState;
+  const copilotTelemetry = isUnknownExam
+    ? `Apparatus ${ds.apparatusMode}; pot temp ${ds.potTempC.toFixed(1)} C; head temp ${ds.headTempC.toFixed(1)} C; total distilled ${ds.totalDistilledMl.toFixed(1)} mL.`
+    : `Mixture ${ds.mixtureId}; apparatus ${ds.apparatusMode}; pot temp ${ds.potTempC.toFixed(1)} C; head temp ${ds.headTempC.toFixed(1)} C; total distilled ${ds.totalDistilledMl.toFixed(1)} mL.`;
 
   const buildSnapshot = (): LabRunPayload => {
     const s = lab.distillationState;
@@ -382,7 +521,12 @@ const DistillationRouteShell: React.FC<RouteShellProps> = ({
         onOpenNotebook={noop}
         onOpenDossier={noop}
       />
-      <LabBreadcrumbBar experimentId="distillation" />
+      <LabBreadcrumbBar
+        experimentId="distillation"
+        isUnknownExam={isUnknownExam}
+        isCopilotOpen={isCopilotOpen}
+        onToggleCopilot={() => (isCopilotOpen ? onCloseCopilot() : onOpenCopilot())}
+      />
       <CanvasErrorBoundary experiment={experiment}>
         <Suspense fallback={<WorkspaceFallback />}>
           <DistillationWorkspace
@@ -400,15 +544,24 @@ const DistillationRouteShell: React.FC<RouteShellProps> = ({
           />
         </Suspense>
       </CanvasErrorBoundary>
+      <LabCopilotBenchWidget
+        experiment="distillation"
+        isUnknownExam={isUnknownExam}
+        telemetrySummary={copilotTelemetry}
+        isOpen={isCopilotOpen}
+        onClose={onCloseCopilot}
+      />
     </>
   );
 };
 
 export const LabWorkbenchPage: React.FC = () => {
   const { experimentId } = useParams<{ experimentId: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, login, register } = useAuth();
 
   const [isApparatusBuilder, setIsApparatusBuilder] = useState<boolean>(false);
+  const [isCopilotOpen, setIsCopilotOpen] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [pendingSnapshot, setPendingSnapshot] = useState<LabRunPayload | null>(null);
@@ -424,6 +577,35 @@ export const LabWorkbenchPage: React.FC = () => {
   const isValidExperiment = isExperimentType(experimentId);
   const activeExperiment: ExperimentType = isValidExperiment ? experimentId : 'titration';
   const apparatusBuilder = useApparatusBuilder(activeExperiment);
+  const { loadRig } = apparatusBuilder;
+
+  const requestedRigId = searchParams.get('rig');
+
+  useEffect(() => {
+    if (!requestedRigId || !user || !isValidExperiment) return;
+    let cancelled = false;
+    apiClient
+      .listSavedRigs(activeExperiment)
+      .then((res) => {
+        if (cancelled) return;
+        const match = res.rigs.find((r) => r.id === requestedRigId);
+        if (match) {
+          loadRig(match.mode, match.stagedIds);
+          if (match.mode === 'build_rig') {
+            setIsApparatusBuilder(true);
+          }
+        }
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('rig');
+        setSearchParams(nextParams, { replace: true });
+      })
+      .catch(() => {
+        /* ignore rig load error */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [requestedRigId, user, isValidExperiment, activeExperiment, loadRig, searchParams, setSearchParams]);
 
   useEffect(() => {
     setSaveState('idle');
@@ -516,6 +698,9 @@ export const LabWorkbenchPage: React.FC = () => {
     isMuted,
     userName: user?.name ?? null,
     saveState,
+    isCopilotOpen,
+    onOpenCopilot: () => setIsCopilotOpen(true),
+    onCloseCopilot: () => setIsCopilotOpen(false),
     onSaveSnapshot: handleSaveSnapshot,
     onToggleApparatusBuilder: () => setIsApparatusBuilder((prev) => !prev),
     onOpenApparatusDrawer: () => setIsApparatusBuilder(true),

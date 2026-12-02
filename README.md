@@ -23,11 +23,11 @@ npm install
 npm run dev
 ```
 
-The development server runs at `http://localhost:3000`. Routes include `/` (overview), `/login`, `/register`, `/dashboard`, and `/labs/:experimentId` (`/labs/titration`, `/labs/salt`, `/labs/crystallization`, `/labs/distillation`).
+The development server runs at `http://localhost:3000`. Routes include `/` (overview), `/login`, `/register`, `/dashboard`, `/account`, and `/labs/:experimentId` (`/labs/titration`, `/labs/salt`, `/labs/crystallization`, `/labs/distillation`).
 
 Copy `.env.example` to `.env` to configure optional integrations:
-- `GEMINI_API_KEY` & `GEMINI_MODEL` — enables Gemini AI evaluation in the Titration Evaluation Dossier (defaults to `gemini-2.5-flash`; falls back to deterministic grading when omitted).
-- `MONGODB_URI` & `MONGODB_DB_NAME` — connects persistent `users`, `sessions`, and `lab_runs` collections to MongoDB (defaults to `chemlab3d`; falls back to `MemoryLabStore` when omitted or unreachable for local dev and Guest Mode).
+- `GEMINI_API_KEY` & `GEMINI_MODEL` — enables Gemini AI evaluation in the Titration Evaluation Dossier and Lab Copilot (defaults to `gemini-2.5-flash`; falls back to deterministic grading when omitted).
+- `MONGODB_URI` & `MONGODB_DB_NAME` — connects persistent `users`, `sessions`, `lab_runs`, and `saved_rigs` collections to MongoDB (defaults to `chemlab3d`; falls back to `MemoryLabStore` when omitted or unreachable for local dev and Guest Mode).
 - `COOKIE_SECURE` — optional override for the `Secure` attribute on HTTP-only session cookies (defaults to `true` when `NODE_ENV=production`).
 
 ## Build and Production
@@ -60,22 +60,23 @@ server/                               # Backend MVC + MongoDB persistence
   app.test.ts                         # HTTP API integration tests (health, auth, runs CRUD/IDOR, AI evaluation)
   config/database.ts                  # MongoDB connection with MemoryLabStore fallback
   middleware/                         # authMiddleware.ts, rateLimit.ts, rateLimit.test.ts
-  routes/                             # aiRoutes.ts, authRoutes.ts, labRunRoutes.ts
-  controllers/                        # aiController.ts, authController.ts, labRunController.ts
+  routes/                             # aiRoutes.ts, authRoutes.ts, labRunRoutes.ts, savedRigRoutes.ts
+  controllers/                        # aiController.ts, authController.ts, labRunController.ts, savedRigController.ts
   services/                           # geminiEvaluationService.ts, storeService.ts, storeService.test.ts
   models/
-    authModels.ts                     # Zod schemas, async scrypt password hashing, session token helpers
+    authModels.ts                     # Zod schemas (register/login/profile/password), async scrypt hashing, session helpers
     labRunModels.ts                   # Lab run Zod schema & TypeScript record interface
+    savedRigModels.ts                 # Saved Apparatus Rig Zod schema & TypeScript record interface
     titrationEvaluation.ts            # Request schema & deterministic evaluation fallback
     titrationEvaluation.test.ts       # Backend schema & evaluation unit tests
 
 src/
-  App.tsx                             # React Router shell (/, /login, /register, /dashboard, /labs/:experimentId)
+  App.tsx                             # React Router shell (/, /login, /register, /dashboard, /account, /labs/:experimentId)
   main.tsx                            # React entry point
   index.css                           # Tailwind v4 theme, top-layer <dialog>, :user-invalid
   constants/experiments.ts            # Shared experiment metadata & route catalog
-  context/AuthContext.tsx             # Session provider, login/register/logout, Guest Mode state
-  pages/                              # LandingPage.tsx, AuthPage.tsx, DashboardPage.tsx, LabWorkbenchPage.tsx
+  context/AuthContext.tsx             # Session provider, login/register/profile/password/logout, Guest Mode state
+  pages/                              # LandingPage.tsx, AuthPage.tsx, DashboardPage.tsx, AccountPage.tsx, LabWorkbenchPage.tsx
   experiments/                        # Lazy-loaded experiment modules & custom hooks
     titration/                        # useTitrationLab.ts, TitrationWorkspace.tsx
     salt/                             # useSaltAnalysisLab.ts, SaltWorkspace.tsx

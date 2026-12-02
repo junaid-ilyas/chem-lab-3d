@@ -309,4 +309,176 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.ok(evaluation.techniqueFeedback.length > 0);
     assert.ok(evaluation.safetyNotes.length > 0);
   });
+
+  it('supports profile rename, password change with other-session revocation, certificates, and saved rigs with IDOR isolation', async () => {
+    // Register primary account
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Linus Pauling',
+        email: 'linus.optiona@chemlab.test',
+        password: 'InitialPassword123',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const cookie1 = extractSessionCookie(regRes);
+
+    // Create a second session for the same user
+    const login2Res = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'linus.optiona@chemlab.test',
+        password: 'InitialPassword123',
+      }),
+    });
+    assert.equal(login2Res.status, 200);
+    const cookie2 = extractSessionCookie(login2Res);
+
+    // PATCH /api/auth/me renames display name
+    const renameRes = await fetch(`${baseUrl}/api/auth/me`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: cookie1 },
+      body: JSON.stringify({ name: 'Dr. Linus Pauling' }),
+    });
+    assert.equal(renameRes.status, 200);
+    const renamedBody = (await renameRes.json()) as { user: { name: string } };
+    assert.equal(renamedBody.user.name, 'Dr. Linus Pauling');
+
+    // POST /api/auth/change-password with wrong current password -> 401
+    const badPwRes = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: cookie1 },
+      body: JSON.stringify({
+        currentPassword: 'NotTheCurrentPassword',
+        newPassword: 'UpdatedPassword456',
+      }),
+    });
+    assert.equal(badPwRes.status, 401);
+
+    // POST /api/auth/change-password with valid current password -> 200 and revokes cookie2
+    const goodPwRes = await fetch(`${baseUrl}/api/auth/change-password`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: cookie1 },
+      body: JSON.stringify({
+        currentPassword: 'InitialPassword123',
+        newPassword: 'UpdatedPassword456',
+      }),
+    });
+    assert.equal(goodPwRes.status, 200);
+
+    // Current session (cookie1) stays valid; other session (cookie2) is revoked
+    const me1AfterPw = (await (await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: cookie1 } })).json()) as {
+      user: { name: string } | null;
+    };
+    assert.equal(me1AfterPw.user?.name, 'Dr. Linus Pauling');
+
+    const me2AfterPw = (await (await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: cookie2 } })).json()) as {
+      user: unknown;
+    };
+    assert.equal(me2AfterPw.user, null);
+
+    // Old password rejected, new password accepted
+    const oldLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'linus.optiona@chemlab.test', password: 'InitialPassword123' }),
+    });
+    assert.equal(oldLoginRes.status, 401);
+
+    const newLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'linus.optiona@chemlab.test', password: 'UpdatedPassword456' }),
+    });
+    assert.equal(newLoginRes.status, 200);
+
+    // Register a second user to verify IDOR blocks on certificates and rigs
+    const otherReg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Other Student',
+        email: 'other.optiona@chemlab.test',
+        password: 'OtherPassword123',
+      }),
+    });
+    assert.equal(otherReg.status, 201);
+    const otherCookie = extractSessionCookie(otherReg);
+
+    // Create a run and download its certificate
+    const runRes = await fetch(`${baseUrl}/api/runs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: cookie1 },
+      body: JSON.stringify({
+        experiment: 'titration',
+        title: 'Acetic Acid Endpoint Verification',
+        mode: 'guided',
+        score: 96,
+        grade: 'A',
+        integrityScore: 100,
+        summary: 'Reached phenolphthalein endpoint at 25.02 mL.',
+        payload: { dispensedVolume: 25.02, finalPh: 8.7 },
+      }),
+    });
+    assert.equal(runRes.status, 201);
+    const createdRun = (await runRes.json()) as { run: { id: string } };
+
+    // Other user cannot download owner's certificate -> 404
+    const idorCertRes = await fetch(`${baseUrl}/api/runs/${createdRun.run.id}/certificate`, {
+      headers: { cookie: otherCookie },
+    });
+    assert.equal(idorCertRes.status, 404);
+
+    // Owner downloads text/plain certificate containing updated name and simulation disclosure
+    const certRes = await fetch(`${baseUrl}/api/runs/${createdRun.run.id}/certificate`, {
+      headers: { cookie: cookie1 },
+    });
+    assert.equal(certRes.status, 200);
+    assert.match(certRes.headers.get('content-type') ?? '', /text\/plain/i);
+    assert.match(certRes.headers.get('content-disposition') ?? '', /attachment/i);
+    const certText = await certRes.text();
+    assert.match(certText, /Dr\. Linus Pauling/);
+    assert.match(certText, /Acetic Acid Endpoint Verification/);
+    assert.match(certText, /theoretical educational simulation/i);
+
+    // Saved Apparatus Rigs CRUD + IDOR protection
+    const createRigRes = await fetch(`${baseUrl}/api/rigs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: cookie1 },
+      body: JSON.stringify({
+        experiment: 'titration',
+        name: 'Half-Built Stand',
+        mode: 'build_rig',
+        stagedIds: ['retort_stand', 'burette_clamp'],
+      }),
+    });
+    assert.equal(createRigRes.status, 201);
+    const createdRig = (await createRigRes.json()) as { rig: { id: string; name: string; stagedIds: string[] } };
+    assert.equal(createdRig.rig.name, 'Half-Built Stand');
+    assert.deepEqual(createdRig.rig.stagedIds, ['retort_stand', 'burette_clamp']);
+
+    const listTitrationRigsRes = await fetch(`${baseUrl}/api/rigs?experiment=titration`, {
+      headers: { cookie: cookie1 },
+    });
+    assert.equal(listTitrationRigsRes.status, 200);
+    const listedRigs = (await listTitrationRigsRes.json()) as { rigs: Array<{ id: string }> };
+    assert.equal(listedRigs.rigs.length, 1);
+    assert.equal(listedRigs.rigs[0].id, createdRig.rig.id);
+
+    // Other user cannot delete owner's rig -> 404
+    const idorDeleteRigRes = await fetch(`${baseUrl}/api/rigs/${createdRig.rig.id}`, {
+      method: 'DELETE',
+      headers: { cookie: otherCookie },
+    });
+    assert.equal(idorDeleteRigRes.status, 404);
+
+    // Owner deletes their rig -> 200
+    const ownerDeleteRigRes = await fetch(`${baseUrl}/api/rigs/${createdRig.rig.id}`, {
+      method: 'DELETE',
+      headers: { cookie: cookie1 },
+    });
+    assert.equal(ownerDeleteRigRes.status, 200);
+  });
 });

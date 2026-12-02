@@ -13,6 +13,10 @@ import {
  * Zod Boundary Validation Schemas (Phase 2 Security & Stability Guardrails)
  */
 export const HeaterPowerSchema = z.number().finite().min(0).max(100);
+export const MIN_REFLUX_RATIO = 0.5;
+export const MAX_REFLUX_RATIO = 10.0;
+export const DEFAULT_REFLUX_RATIO = 3.0;
+export const RefluxRatioSchema = z.number().finite().min(MIN_REFLUX_RATIO).max(MAX_REFLUX_RATIO);
 export const MixtureIdSchema = z.enum([
   'acetone_water',
   'methanol_water',
@@ -258,34 +262,91 @@ export function solveSingleStageVle(
 }
 
 /**
- * Multi-stage total-reflux approximation (simple = 1 equilibrium stage; fractional Vigreux = 5 stages).
+ * Multi-stage McCabe-Thiele rectifying VLE solver (simple = 1 equilibrium stage;
+ * fractional Vigreux = 5 stages stepped along the finite-reflux operating line
+ * y_{n+1} = (R/(R+1)) * x_n + (1/(R+1)) * x_D).
  * Returns overhead vapor composition and overhead condensing head temperature (dew point of overhead vapor).
  */
 export function solveOverheadStageVle(
   mixtureId: BinaryMixtureId,
   potX1: number,
-  apparatusMode: DistillationApparatusMode
+  apparatusMode: DistillationApparatusMode,
+  refluxRatio = DEFAULT_REFLUX_RATIO
 ): { potBubbleTempC: number; headTempC: number; overheadY1: number } {
   const stageCount = apparatusMode === 'fractional' ? 5 : 1;
   const firstStage = solveSingleStageVle(mixtureId, potX1);
 
-  let currentX = firstStage.y1;
-  // On stage 1, vapor y1 is in equilibrium with potX1 at T = firstStage.bubbleTempC,
-  // which is identically the dew point (condensation temperature) of vapor y1.
-  let headTempC = firstStage.bubbleTempC;
+  if (stageCount === 1) {
+    // On stage 1, vapor y1 is in equilibrium with potX1 at T = firstStage.bubbleTempC,
+    // which is identically the dew point (condensation temperature) of vapor y1.
+    return {
+      potBubbleTempC: firstStage.bubbleTempC,
+      headTempC: firstStage.bubbleTempC,
+      overheadY1: firstStage.y1,
+    };
+  }
 
+  const R = Math.max(MIN_REFLUX_RATIO, Math.min(MAX_REFLUX_RATIO, Number.isFinite(refluxRatio) ? refluxRatio : DEFAULT_REFLUX_RATIO));
+
+  // Total-reflux upper bound (R -> infinity) over all rectifying stages
+  let totalRefluxY = firstStage.y1;
+  let totalRefluxHeadTemp = firstStage.bubbleTempC;
   for (let s = 1; s < stageCount; s++) {
-    const next = solveSingleStageVle(mixtureId, currentX);
-    currentX = next.y1;
-    // Vapor y_{s+1} leaves stage s+1 in equilibrium with liquid y_s at next.bubbleTempC,
-    // so next.bubbleTempC is the exact dew point of overhead vapor y_{s+1}.
-    headTempC = next.bubbleTempC;
+    const next = solveSingleStageVle(mixtureId, totalRefluxY);
+    totalRefluxY = next.y1;
+    totalRefluxHeadTemp = next.bubbleTempC;
+  }
+
+  if (Math.abs(totalRefluxY - firstStage.y1) < 1e-6) {
+    return {
+      potBubbleTempC: firstStage.bubbleTempC,
+      headTempC: totalRefluxHeadTemp,
+      overheadY1: totalRefluxY,
+    };
+  }
+
+  // Step stages upward from the pot using the McCabe-Thiele rectifying operating line:
+  // y_{n+1} = (R/(R+1)) * x_n + (1/(R+1)) * x_D  =>  x_n = ((R+1) * y_{n+1} - x_D) / R
+  const stepRectifyingStages = (xD: number): { overheadY1: number; headTempC: number } => {
+    let y = firstStage.y1;
+    let headTempC = firstStage.bubbleTempC;
+    for (let s = 1; s < stageCount; s++) {
+      const rawNextX = ((R + 1) * y - xD) / R;
+      const minX = Math.min(potX1, y);
+      const maxX = Math.max(potX1, y);
+      const nextX = Math.max(0, Math.min(1, Math.max(minX, Math.min(maxX, rawNextX))));
+      const next = solveSingleStageVle(mixtureId, nextX);
+      y = next.y1;
+      headTempC = next.bubbleTempC;
+    }
+    return { overheadY1: y, headTempC };
+  };
+
+  // Converge x_D = overheadY1(x_D) via bracketed damped fixed-point iteration
+  let lo = Math.min(firstStage.y1, totalRefluxY);
+  let hi = Math.max(firstStage.y1, totalRefluxY);
+  let xD = 0.5 * (lo + hi);
+  let converged = stepRectifyingStages(xD);
+
+  for (let iter = 0; iter < 20; iter++) {
+    converged = stepRectifyingStages(xD);
+    const err = converged.overheadY1 - xD;
+    if (Math.abs(err) < 1e-4) {
+      break;
+    }
+    if (err > 0) {
+      lo = xD;
+    } else {
+      hi = xD;
+    }
+    const damped = xD + 0.45 * err;
+    xD = damped > lo && damped < hi ? damped : 0.5 * (lo + hi);
   }
 
   return {
     potBubbleTempC: firstStage.bubbleTempC,
-    headTempC,
-    overheadY1: currentX,
+    headTempC: converged.headTempC,
+    overheadY1: converged.overheadY1,
   };
 }
 
@@ -387,13 +448,19 @@ export function createInitialDistillationState(
   mixtureId: BinaryMixtureId = 'acetone_water',
   apparatusMode: DistillationApparatusMode = 'fractional',
   initialVolatileMoleFrac = 0.5,
-  initialChargeMl = 50.0
+  initialChargeMl = 50.0,
+  refluxRatio = DEFAULT_REFLUX_RATIO
 ): DistillationState {
   const nInit = computeRefractiveIndex(mixtureId, initialVolatileMoleFrac);
+  const clampedReflux = Math.max(
+    MIN_REFLUX_RATIO,
+    Math.min(MAX_REFLUX_RATIO, Number.isFinite(refluxRatio) ? refluxRatio : DEFAULT_REFLUX_RATIO)
+  );
 
   return {
     mixtureId,
     apparatusMode,
+    refluxRatio: clampedReflux,
     heaterPowerPct: 0,
     isCondenserWaterOn: false,
     hasBoilingChips: false,
@@ -456,6 +523,8 @@ export function createInitialDistillationState(
   };
 }
 
+export const INITIAL_DISTILLATION_STATE: DistillationState = createInitialDistillationState();
+
 const BUMPING_COOLDOWN_SECONDS = 8.0;
 const bumpingCooldownByState = new WeakMap<DistillationState, number>();
 
@@ -482,7 +551,13 @@ export function advanceDistillationPhysics(
     };
   }
 
-  const vle = solveOverheadStageVle(prev.mixtureId, prev.potVolatileMoleFrac, prev.apparatusMode);
+  const effectiveReflux = prev.refluxRatio ?? DEFAULT_REFLUX_RATIO;
+  const vle = solveOverheadStageVle(
+    prev.mixtureId,
+    prev.potVolatileMoleFrac,
+    prev.apparatusMode,
+    effectiveReflux
+  );
   const potBp = vle.potBubbleTempC;
 
   // Thermal energy balance: mantle wattage vs convective heat loss
@@ -554,7 +629,9 @@ export function advanceDistillationPhysics(
   let flowRate = 0;
   if (isBoiling && nextVaporFront >= 0.85) {
     const excessPowerFactor = Math.max(0.15, (prev.heaterPowerPct - 20) / 80);
-    flowRate = (prev.apparatusMode === 'fractional' ? 0.48 : 0.72) * excessPowerFactor;
+    const refluxTakeoffFactor =
+      prev.apparatusMode === 'fractional' ? 1 / (1 + 0.18 * effectiveReflux) : 1;
+    flowRate = 0.72 * refluxTakeoffFactor * excessPowerFactor;
   }
 
   const dV = Math.min(Math.max(0, prev.potVolumeMl - 6.0), flowRate * dt);

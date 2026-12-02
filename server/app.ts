@@ -7,6 +7,7 @@ import { globalErrorHandler } from './middleware/errorHandler';
 import { aiRouter } from './routes/aiRoutes';
 import { authRouter } from './routes/authRoutes';
 import { labRunRouter } from './routes/labRunRoutes';
+import { savedRigRouter } from './routes/savedRigRoutes';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -40,6 +41,7 @@ export async function createApp(): Promise<Express> {
   app.use('/api/ai', aiRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/runs', labRunRouter);
+  app.use('/api/rigs', savedRigRouter);
 
   // Return JSON 404 for unknown API endpoints before SPA fallback
   app.use('/api', (_req, res) => {

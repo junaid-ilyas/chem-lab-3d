@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   ATM_PRESSURE_MMHG,
   BINARY_MIXTURES,
+  INITIAL_DISTILLATION_STATE,
   advanceDistillationPhysics,
   antoineVaporPressureMmHg,
   computeActivityCoefficients,
@@ -84,6 +85,51 @@ describe('distillationChemistry VLE, Antoine, Margules, and azeotrope physics', 
     assert.ok(fractional.overheadY1 > simple.overheadY1);
     assert.ok(fractional.headTempC < fractional.potBubbleTempC);
     assert.ok(fractional.headTempC >= BINARY_MIXTURES.acetone_water.volatile.bpC - 0.5);
+  });
+
+  it('higher finite reflux ratio R yields strictly higher overhead volatile purity and slower takeoff rate', () => {
+    assert.equal(INITIAL_DISTILLATION_STATE.refluxRatio, 3.0);
+
+    for (const mixtureId of ['acetone_water', 'hexane_toluene'] as const) {
+      const simple = solveOverheadStageVle(mixtureId, 0.35, 'simple', 8.0);
+      const lowR = solveOverheadStageVle(mixtureId, 0.35, 'fractional', 0.5);
+      const midR = solveOverheadStageVle(mixtureId, 0.35, 'fractional', 3.0);
+      const highR = solveOverheadStageVle(mixtureId, 0.35, 'fractional', 8.0);
+
+      assert.ok(
+        lowR.overheadY1 > simple.overheadY1,
+        `${mixtureId}: fractional R=0.5 (${lowR.overheadY1.toFixed(4)}) should exceed simple (${simple.overheadY1.toFixed(4)})`
+      );
+      assert.ok(
+        midR.overheadY1 > lowR.overheadY1,
+        `${mixtureId}: R=3.0 (${midR.overheadY1.toFixed(4)}) should exceed R=0.5 (${lowR.overheadY1.toFixed(4)})`
+      );
+      assert.ok(
+        highR.overheadY1 > midR.overheadY1,
+        `${mixtureId}: R=8.0 (${highR.overheadY1.toFixed(4)}) should exceed R=3.0 (${midR.overheadY1.toFixed(4)})`
+      );
+      assert.ok(
+        highR.headTempC < lowR.headTempC,
+        `${mixtureId}: higher R should condense at lower dew-point headTempC`
+      );
+    }
+
+    // Verify lower R gives faster takeoff rate 1 / (1 + 0.18 * R) when boiling
+    const baseBoiling = {
+      ...createInitialDistillationState('acetone_water', 'fractional', 0.5, 50.0),
+      hasBoilingChips: true,
+      isCondenserWaterOn: true,
+      heaterPowerPct: 80,
+      potTempC: 65,
+      vaporFrontProgress: 1.0,
+      isBoiling: true,
+    };
+    const fastTakeoff = advanceDistillationPhysics({ ...baseBoiling, refluxRatio: 0.5 }, 0.2);
+    const slowTakeoff = advanceDistillationPhysics({ ...baseBoiling, refluxRatio: 8.0 }, 0.2);
+    assert.ok(
+      fastTakeoff.condensateFlowRateMlPerSec > slowTakeoff.condensateFlowRateMlPerSec,
+      `Expected R=0.5 flow (${fastTakeoff.condensateFlowRateMlPerSec.toFixed(3)}) > R=8.0 flow (${slowTakeoff.condensateFlowRateMlPerSec.toFixed(3)})`
+    );
   });
 
   it('conserves volume and volatile moles during mole-weighted Rayleigh distillation and triggers dry-boil interlock', () => {

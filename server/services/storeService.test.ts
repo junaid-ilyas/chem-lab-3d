@@ -130,4 +130,60 @@ describe('authModels & MemoryLabStore', () => {
     assert.equal(cookies.chemlab_session, 'valid_token_123');
     assert.equal(cookies.bad, '%E0%A4%A');
   });
+
+  it('updates profile name, password, invalidates other sessions, and manages saved rigs', async () => {
+    const store = new MemoryLabStore();
+    const alice = await store.createUser({
+      name: 'Alice Chemist',
+      email: 'alice2@example.com',
+      passwordHash: await hashPassword('OldPassword123'),
+    });
+    const bob = await store.createUser({
+      name: 'Bob Analyst',
+      email: 'bob2@example.com',
+      passwordHash: await hashPassword('BobPassword123'),
+    });
+
+    const renamed = await store.updateUserName(alice.id, 'Dr. Alice Chemist');
+    assert.equal(renamed?.name, 'Dr. Alice Chemist');
+    assert.equal((await store.findUserById(alice.id))?.name, 'Dr. Alice Chemist');
+
+    const keepHash = hashSessionToken(generateSessionToken());
+    const otherHash = hashSessionToken(generateSessionToken());
+    await store.createSession(alice.id, keepHash);
+    await store.createSession(alice.id, otherHash);
+
+    const newHash = await hashPassword('NewPassword999');
+    assert.equal(await store.updateUserPassword(alice.id, newHash), true);
+    await store.deleteOtherSessionsForUser(alice.id, keepHash);
+
+    assert.notEqual(await store.findSessionByTokenHash(keepHash), null);
+    assert.equal(await store.findSessionByTokenHash(otherHash), null);
+    assert.equal(
+      await verifyPassword('NewPassword999', (await store.findUserById(alice.id))!.passwordHash),
+      true
+    );
+
+    const run = await store.createLabRun(alice.id, {
+      experiment: 'distillation',
+      title: 'Acetone-Water Cut',
+      mode: 'fractional',
+      summary: 'Collected heart cut at 56 C.',
+      payload: { headTempC: 56 },
+    });
+    assert.equal((await store.findLabRunById(alice.id, run.id))?.id, run.id);
+    assert.equal(await store.findLabRunById(bob.id, run.id), null);
+
+    const rig = await store.saveRig(alice.id, {
+      experiment: 'titration',
+      name: 'Half-Built Burette Stand',
+      mode: 'build_rig',
+      stagedIds: ['retort_stand', 'burette_clamp', 'burette'],
+    });
+    assert.equal((await store.listSavedRigsByUser(alice.id, 'titration')).length, 1);
+    assert.equal((await store.listSavedRigsByUser(alice.id, 'salt')).length, 0);
+    assert.equal(await store.deleteSavedRig(bob.id, rig.id), false);
+    assert.equal(await store.deleteSavedRig(alice.id, rig.id), true);
+    assert.equal((await store.listSavedRigsByUser(alice.id)).length, 0);
+  });
 });

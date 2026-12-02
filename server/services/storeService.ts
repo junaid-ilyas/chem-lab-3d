@@ -5,7 +5,8 @@ import {
   UserRecord,
   SESSION_TTL_MS,
 } from '../models/authModels';
-import { CreateLabRunInput, LabRunRecord } from '../models/labRunModels';
+import { CreateLabRunInput, ExperimentKind, LabRunRecord } from '../models/labRunModels';
+import { SavedRigRecord, SaveRigInput } from '../models/savedRigModels';
 
 export type StorageMode = 'mongodb' | 'memory';
 
@@ -14,12 +15,19 @@ export interface ILabStore {
   findUserByEmail(email: string): Promise<UserRecord | null>;
   findUserById(id: string): Promise<UserRecord | null>;
   createUser(input: { name: string; email: string; passwordHash: string }): Promise<UserRecord>;
+  updateUserName(userId: string, name: string): Promise<UserRecord | null>;
+  updateUserPassword(userId: string, newPasswordHash: string): Promise<boolean>;
   createSession(userId: string, tokenHash: string): Promise<SessionRecord>;
   findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null>;
   deleteSessionByTokenHash(tokenHash: string): Promise<void>;
+  deleteOtherSessionsForUser(userId: string, keepTokenHash?: string): Promise<void>;
   listLabRunsByUser(userId: string): Promise<LabRunRecord[]>;
+  findLabRunById(userId: string, runId: string): Promise<LabRunRecord | null>;
   createLabRun(userId: string, input: CreateLabRunInput): Promise<LabRunRecord>;
   deleteLabRun(userId: string, runId: string): Promise<boolean>;
+  listSavedRigsByUser(userId: string, experiment?: ExperimentKind): Promise<SavedRigRecord[]>;
+  saveRig(userId: string, input: SaveRigInput): Promise<SavedRigRecord>;
+  deleteSavedRig(userId: string, rigId: string): Promise<boolean>;
 }
 
 export const MAX_RUNS_PER_USER = 100;
@@ -30,6 +38,7 @@ export class MemoryLabStore implements ILabStore {
   private usersByEmail = new Map<string, UserRecord>();
   private sessionsByHash = new Map<string, SessionRecord>();
   private runsById = new Map<string, LabRunRecord>();
+  private rigsById = new Map<string, SavedRigRecord>();
 
   async findUserByEmail(email: string): Promise<UserRecord | null> {
     return this.usersByEmail.get(email.toLowerCase()) ?? null;
@@ -58,6 +67,24 @@ export class MemoryLabStore implements ILabStore {
     return user;
   }
 
+  async updateUserName(userId: string, name: string): Promise<UserRecord | null> {
+    const existing = this.usersById.get(userId);
+    if (!existing) return null;
+    const updated: UserRecord = { ...existing, name };
+    this.usersById.set(userId, updated);
+    this.usersByEmail.set(updated.email, updated);
+    return updated;
+  }
+
+  async updateUserPassword(userId: string, newPasswordHash: string): Promise<boolean> {
+    const existing = this.usersById.get(userId);
+    if (!existing) return false;
+    const updated: UserRecord = { ...existing, passwordHash: newPasswordHash };
+    this.usersById.set(userId, updated);
+    this.usersByEmail.set(updated.email, updated);
+    return true;
+  }
+
   async createSession(userId: string, tokenHash: string): Promise<SessionRecord> {
     const session: SessionRecord = {
       id: crypto.randomUUID(),
@@ -84,11 +111,25 @@ export class MemoryLabStore implements ILabStore {
     this.sessionsByHash.delete(tokenHash);
   }
 
+  async deleteOtherSessionsForUser(userId: string, keepTokenHash?: string): Promise<void> {
+    for (const [hash, session] of this.sessionsByHash.entries()) {
+      if (session.userId === userId && hash !== keepTokenHash) {
+        this.sessionsByHash.delete(hash);
+      }
+    }
+  }
+
   async listLabRunsByUser(userId: string): Promise<LabRunRecord[]> {
     return Array.from(this.runsById.values())
       .filter((r) => r.userId === userId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, MAX_RUNS_PER_USER);
+  }
+
+  async findLabRunById(userId: string, runId: string): Promise<LabRunRecord | null> {
+    const run = this.runsById.get(runId);
+    if (!run || run.userId !== userId) return null;
+    return run;
   }
 
   async createLabRun(userId: string, input: CreateLabRunInput): Promise<LabRunRecord> {
@@ -118,6 +159,43 @@ export class MemoryLabStore implements ILabStore {
     this.runsById.delete(runId);
     return true;
   }
+
+  async listSavedRigsByUser(
+    userId: string,
+    experiment?: ExperimentKind
+  ): Promise<SavedRigRecord[]> {
+    return Array.from(this.rigsById.values())
+      .filter((r) => r.userId === userId && (!experiment || r.experiment === experiment))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async saveRig(userId: string, input: SaveRigInput): Promise<SavedRigRecord> {
+    const rig: SavedRigRecord = {
+      ...input,
+      id: crypto.randomUUID(),
+      userId,
+      updatedAt: new Date().toISOString(),
+    };
+    this.rigsById.set(rig.id, rig);
+
+    const userRigs = Array.from(this.rigsById.values())
+      .filter((r) => r.userId === userId)
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+    if (userRigs.length > 50) {
+      const overflow = userRigs.length - 50;
+      for (let i = 0; i < overflow; i += 1) {
+        this.rigsById.delete(userRigs[i].id);
+      }
+    }
+    return rig;
+  }
+
+  async deleteSavedRig(userId: string, rigId: string): Promise<boolean> {
+    const existing = this.rigsById.get(rigId);
+    if (!existing || existing.userId !== userId) return false;
+    this.rigsById.delete(rigId);
+    return true;
+  }
 }
 
 export class MongoLabStore implements ILabStore {
@@ -125,11 +203,13 @@ export class MongoLabStore implements ILabStore {
   private users: Collection<UserRecord>;
   private sessions: Collection<SessionRecord>;
   private labRuns: Collection<LabRunRecord>;
+  private savedRigs: Collection<SavedRigRecord>;
 
   constructor(db: Db) {
     this.users = db.collection<UserRecord>('users');
     this.sessions = db.collection<SessionRecord>('sessions');
     this.labRuns = db.collection<LabRunRecord>('lab_runs');
+    this.savedRigs = db.collection<SavedRigRecord>('saved_rigs');
   }
 
   async ensureIndexes(): Promise<void> {
@@ -140,6 +220,8 @@ export class MongoLabStore implements ILabStore {
       this.sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       this.labRuns.createIndex({ userId: 1, createdAt: -1 }),
       this.labRuns.createIndex({ id: 1 }, { unique: true }),
+      this.savedRigs.createIndex({ userId: 1, updatedAt: -1 }),
+      this.savedRigs.createIndex({ id: 1 }, { unique: true }),
     ]);
   }
 
@@ -168,6 +250,23 @@ export class MongoLabStore implements ILabStore {
     return user;
   }
 
+  async updateUserName(userId: string, name: string): Promise<UserRecord | null> {
+    const result = await this.users.findOneAndUpdate(
+      { id: userId },
+      { $set: { name } },
+      { returnDocument: 'after', projection: { _id: 0 } }
+    );
+    return result ?? null;
+  }
+
+  async updateUserPassword(userId: string, newPasswordHash: string): Promise<boolean> {
+    const result = await this.users.updateOne(
+      { id: userId },
+      { $set: { passwordHash: newPasswordHash } }
+    );
+    return result.matchedCount === 1;
+  }
+
   async createSession(userId: string, tokenHash: string): Promise<SessionRecord> {
     const session: SessionRecord = {
       id: crypto.randomUUID(),
@@ -194,12 +293,24 @@ export class MongoLabStore implements ILabStore {
     await this.sessions.deleteOne({ tokenHash });
   }
 
+  async deleteOtherSessionsForUser(userId: string, keepTokenHash?: string): Promise<void> {
+    if (keepTokenHash) {
+      await this.sessions.deleteMany({ userId, tokenHash: { $ne: keepTokenHash } });
+    } else {
+      await this.sessions.deleteMany({ userId });
+    }
+  }
+
   async listLabRunsByUser(userId: string): Promise<LabRunRecord[]> {
     return this.labRuns
       .find({ userId }, { projection: { _id: 0 } })
       .sort({ createdAt: -1 })
       .limit(100)
       .toArray();
+  }
+
+  async findLabRunById(userId: string, runId: string): Promise<LabRunRecord | null> {
+    return this.labRuns.findOne({ id: runId, userId }, { projection: { _id: 0 } });
   }
 
   async createLabRun(userId: string, input: CreateLabRunInput): Promise<LabRunRecord> {
@@ -215,6 +326,34 @@ export class MongoLabStore implements ILabStore {
 
   async deleteLabRun(userId: string, runId: string): Promise<boolean> {
     const result = await this.labRuns.deleteOne({ id: runId, userId });
+    return result.deletedCount === 1;
+  }
+
+  async listSavedRigsByUser(
+    userId: string,
+    experiment?: ExperimentKind
+  ): Promise<SavedRigRecord[]> {
+    const query = experiment ? { userId, experiment } : { userId };
+    return this.savedRigs
+      .find(query, { projection: { _id: 0 } })
+      .sort({ updatedAt: -1 })
+      .limit(50)
+      .toArray();
+  }
+
+  async saveRig(userId: string, input: SaveRigInput): Promise<SavedRigRecord> {
+    const rig: SavedRigRecord = {
+      ...input,
+      id: crypto.randomUUID(),
+      userId,
+      updatedAt: new Date().toISOString(),
+    };
+    await this.savedRigs.insertOne({ ...rig });
+    return rig;
+  }
+
+  async deleteSavedRig(userId: string, rigId: string): Promise<boolean> {
+    const result = await this.savedRigs.deleteOne({ id: rigId, userId });
     return result.deletedCount === 1;
   }
 }

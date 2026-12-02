@@ -12,6 +12,7 @@ import {
   HeaterPowerSchema,
   MixtureIdSchema,
   ReceiverCutSchema,
+  RefluxRatioSchema,
   advanceDistillationPhysics,
   createInitialDistillationState,
 } from '../../services/distillationChemistry';
@@ -58,8 +59,24 @@ export function useDistillationLab(isActive: boolean) {
       apparatusMode: validMode,
       lastTelemetryNote:
         validMode === 'fractional'
-          ? 'Vigreux fractionating column mounted (N = 5 theoretical plates).'
+          ? `Vigreux fractionating column mounted (N = 5 theoretical plates, R = ${prev.refluxRatio.toFixed(1)}).`
           : 'Simple distillation head mounted (N = 1 equilibrium stage).',
+    }));
+  }, []);
+
+  const handleDistillationRefluxRatio = useCallback((ratio: number) => {
+    const validRatio = RefluxRatioSchema.parse(ratio);
+    audioEngine.playStopcockClick();
+    setDistillationState((prev) => ({
+      ...prev,
+      refluxRatio: validRatio,
+      lastTelemetryNote: `Reflux splitter set to R = ${validRatio.toFixed(1)} (${
+        validRatio >= 6
+          ? 'high purity, slower takeoff'
+          : validRatio <= 1.5
+            ? 'fast takeoff, lower enrichment'
+            : 'balanced enrichment'
+      }).`,
     }));
   }, []);
 
@@ -175,6 +192,7 @@ export function useDistillationLab(isActive: boolean) {
     setDistillationAnchor,
     handleDistillationSelectMixture,
     handleDistillationSelectMode,
+    handleDistillationRefluxRatio,
     handleDistillationHeaterPower,
     handleDistillationToggleWater,
     handleDistillationAddChips,

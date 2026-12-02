@@ -63,7 +63,7 @@ const EXPERIMENT_EXAM_REDACTION_RULES: Record<
   salt: [
     {
       pattern:
-        /\b(?:Cu2\+|Fe3\+|Fe2\+|Pb2\+|Zn2\+|Ba2\+|Ca2\+|Mg2\+|NH4\+|Al3\+|Cr3\+|CO3\^?2-|SO4\^?2-|Cl-|Br-|I-|NO3-|S2-|CH3COO-)\b/g,
+        /\b(?:Cu2\+|Fe3\+|Fe2\+|Pb2\+|Zn2\+|Ba2\+|Ca2\+|Mg2\+|NH4\+|Al3\+|Cr3\+|CO3\^?2-|SO4\^?2-|Cl-|Br-|I-|NO3-|S2-|CH3COO-)(?![A-Za-z0-9_])/g,
       replacement: '[redacted ion]',
     },
     {

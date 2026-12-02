@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowDownToLine, CheckCircle2, Lock } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, CheckCircle2, Lock } from 'lucide-react';
 import { ApparatusBuilderController } from '../hooks/useApparatusBuilder';
-import { canStageItem } from '../services/apparatusRig';
+import { canRemoveItem, canStageItem } from '../services/apparatusRig';
 import {
   getLiveApparatusDrag,
   SocketScreenProjection,
@@ -41,6 +41,54 @@ export const BenchDropZone: React.FC<BenchDropZoneProps> = ({ builder }) => {
 
   const item = builder.slots.find((s) => s.id === builder.draggingId);
   if (!item) return null;
+
+  const isUnmounting = builder.dragAction === 'unmount';
+
+  if (isUnmounting) {
+    const removeCheck = canRemoveItem(builder.experiment, builder.stagedIds, item.id);
+    const overUnmount = builder.isOverUnmountZone;
+    const tone = !removeCheck.allowed
+      ? 'border-amber-500/60 bg-amber-300/5'
+      : overUnmount
+        ? 'border-red-500/70 bg-red-400/[0.05]'
+        : 'border-[#141416]/30 bg-[#141416]/[0.02]';
+
+    return (
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 z-[60] pointer-events-none p-3"
+      >
+        <div
+          className={`relative w-full h-full rounded-2xl border-2 border-dashed transition-colors duration-150 ${tone}`}
+        >
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 max-w-[calc(100%-2rem)] pointer-events-none">
+            <div
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border shadow-sm text-[11px] font-mono font-semibold whitespace-nowrap overflow-hidden text-ellipsis ${
+                !removeCheck.allowed
+                  ? 'bg-amber-50 border-amber-400 text-amber-950'
+                  : overUnmount
+                    ? 'bg-red-600 border-red-700 text-white'
+                    : 'bg-[#f5f2e9]/95 border-[#cdc7b5] text-[#141416]'
+              }`}
+            >
+              {!removeCheck.allowed ? (
+                <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+              ) : (
+                <ArrowUpFromLine className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="truncate">
+                {!removeCheck.allowed
+                  ? `Remove ${removeCheck.dependentNames.join(' & ')} first`
+                  : overUnmount
+                    ? `Release to unmount ${item.name}`
+                    : `Drop ${item.name} onto the catalog unmount zone to remove`}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const check = canStageItem(builder.experiment, builder.stagedIds, item.id);
   const over = builder.isOverBench;

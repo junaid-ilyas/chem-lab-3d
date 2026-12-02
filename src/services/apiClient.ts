@@ -33,6 +33,39 @@ export interface AuthSessionResponse {
   storageMode: StorageMode;
 }
 
+export interface SaveRigPayload {
+  experiment: ExperimentType;
+  name: string;
+  mode: 'pre_assembled' | 'build_rig';
+  stagedIds: string[];
+}
+
+export interface SavedRigRecord extends SaveRigPayload {
+  id: string;
+  userId: string;
+  updatedAt: string;
+}
+
+export interface CopilotMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface CopilotRequestPayload {
+  experiment: ExperimentType;
+  question: string;
+  isUnknownExam: boolean;
+  telemetrySummary?: string;
+  history?: CopilotMessage[];
+}
+
+export interface CopilotResponsePayload {
+  reply: string;
+  followUpPrompts: string[];
+  examSafeMode: boolean;
+  source: 'gemini' | 'offline_socratic';
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     credentials: 'same-origin',
@@ -77,6 +110,20 @@ export const apiClient = {
     return requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
   },
 
+  updateProfile(name: string): Promise<AuthSessionResponse> {
+    return requestJson<AuthSessionResponse>('/api/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  },
+
   listLabRuns(): Promise<{ runs: LabRunRecord[]; storageMode: StorageMode }> {
     return requestJson<{ runs: LabRunRecord[]; storageMode: StorageMode }>('/api/runs', {
       method: 'GET',
@@ -93,6 +140,40 @@ export const apiClient = {
   deleteLabRun(runId: string): Promise<{ ok: boolean }> {
     return requestJson<{ ok: boolean }>(`/api/runs/${encodeURIComponent(runId)}`, {
       method: 'DELETE',
+    });
+  },
+
+  getRunCertificateUrl(runId: string): string {
+    return `/api/runs/${encodeURIComponent(runId)}/certificate`;
+  },
+
+  listSavedRigs(
+    experiment?: ExperimentType
+  ): Promise<{ rigs: SavedRigRecord[]; storageMode: StorageMode }> {
+    const query = experiment ? `?experiment=${encodeURIComponent(experiment)}` : '';
+    return requestJson<{ rigs: SavedRigRecord[]; storageMode: StorageMode }>(
+      `/api/rigs${query}`,
+      { method: 'GET' }
+    );
+  },
+
+  createSavedRig(rig: SaveRigPayload): Promise<{ rig: SavedRigRecord }> {
+    return requestJson<{ rig: SavedRigRecord }>('/api/rigs', {
+      method: 'POST',
+      body: JSON.stringify(rig),
+    });
+  },
+
+  deleteSavedRig(rigId: string): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>(`/api/rigs/${encodeURIComponent(rigId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  askLabCopilot(input: CopilotRequestPayload): Promise<CopilotResponsePayload> {
+    return requestJson<CopilotResponsePayload>('/api/ai/copilot', {
+      method: 'POST',
+      body: JSON.stringify(input),
     });
   },
 };

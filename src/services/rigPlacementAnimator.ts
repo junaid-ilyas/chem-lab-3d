@@ -19,6 +19,7 @@ export interface SocketScreenProjection {
 
 export interface LiveApparatusDragState {
   slotId: string | null;
+  action: 'mount' | 'unmount';
   allowed: boolean;
   overBench: boolean;
   clientX: number;
@@ -28,6 +29,7 @@ export interface LiveApparatusDragState {
 
 const liveDragState: LiveApparatusDragState = {
   slotId: null,
+  action: 'mount',
   allowed: false,
   overBench: false,
   clientX: 0,
@@ -56,6 +58,11 @@ export function setLiveApparatusDrag(patch: Partial<LiveApparatusDragState>): vo
     liveDragState.socket = null;
     changed = true;
   }
+  if (patch.action !== undefined && patch.action !== liveDragState.action) {
+    liveDragState.action = patch.action;
+    if (patch.action === 'unmount') liveDragState.socket = null;
+    changed = true;
+  }
   if (patch.allowed !== undefined && patch.allowed !== liveDragState.allowed) {
     liveDragState.allowed = patch.allowed;
     changed = true;
@@ -73,10 +80,12 @@ export function setLiveApparatusDrag(patch: Partial<LiveApparatusDragState>): vo
 export function clearLiveApparatusDrag(): void {
   if (
     liveDragState.slotId !== null ||
+    liveDragState.action !== 'mount' ||
     liveDragState.overBench ||
     liveDragState.socket !== null
   ) {
     liveDragState.slotId = null;
+    liveDragState.action = 'mount';
     liveDragState.allowed = false;
     liveDragState.overBench = false;
     liveDragState.socket = null;
@@ -103,6 +112,7 @@ export function subscribeLiveApparatusDrag(listener: () => void): () => void {
 export function isSlotLivePreviewed(slotId: string): boolean {
   return (
     liveDragState.slotId === slotId &&
+    liveDragState.action === 'mount' &&
     liveDragState.overBench &&
     liveDragState.allowed
   );

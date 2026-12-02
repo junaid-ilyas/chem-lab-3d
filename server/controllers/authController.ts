@@ -6,8 +6,10 @@ import {
   setSessionCookie,
 } from '../middleware/authMiddleware';
 import {
+  ChangePasswordSchema,
   LoginSchema,
   RegisterSchema,
+  UpdateProfileSchema,
   generateSessionToken,
   hashPassword,
   hashSessionToken,
@@ -90,4 +92,54 @@ export function getMe(req: AuthenticatedRequest, res: Response): Response {
     user: req.authUser ?? null,
     storageMode: store.storageMode,
   });
+}
+
+export async function patchMe(req: AuthenticatedRequest, res: Response): Promise<Response> {
+  const parsed = UpdateProfileSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid profile update',
+      issues: parsed.error.issues,
+    });
+  }
+
+  const store = getStore();
+  const updated = await store.updateUserName(req.authUser!.id, parsed.data.name);
+  if (!updated) {
+    return res.status(404).json({ error: 'Account not found.' });
+  }
+
+  return res.json({
+    user: toPublicUser(updated),
+    storageMode: store.storageMode,
+  });
+}
+
+export async function postChangePassword(
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<Response> {
+  const parsed = ChangePasswordSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid password change request',
+      issues: parsed.error.issues,
+    });
+  }
+
+  const store = getStore();
+  const user = await store.findUserById(req.authUser!.id);
+  if (!user || !(await verifyPassword(parsed.data.currentPassword, user.passwordHash))) {
+    return res.status(401).json({ error: 'Current password is incorrect.' });
+  }
+
+  if (parsed.data.currentPassword === parsed.data.newPassword) {
+    return res.status(400).json({ error: 'New password must be different from current password.' });
+  }
+
+  const nextHash = await hashPassword(parsed.data.newPassword);
+  await store.updateUserPassword(user.id, nextHash);
+  await store.deleteOtherSessionsForUser(user.id, req.sessionTokenHash);
+
+  return res.json({ ok: true });
 }
