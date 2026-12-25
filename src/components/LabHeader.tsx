@@ -55,7 +55,7 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
 }) => {
   return (
     <header className="h-12 border-b border-[#cdc7b5] px-3 flex items-center justify-between bg-[#eae5d8] shrink-0 overflow-x-auto gap-2">
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-3 shrink-0">
         <Link
           to="/"
           title="Back to ChemLab Overview"
@@ -66,20 +66,20 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
 
         <Link
           to="/dashboard"
-          className="px-2 py-1 rounded border border-[#cdc7b5] bg-[#f5f2e9] hover:bg-[#ded8c7] font-mono text-[11px] text-neutral-800 flex items-center gap-1 whitespace-nowrap transition-colors"
-          title="Open Student Dashboard"
+          className="ps-1.5 pe-2 py-1 rounded border border-[#cdc7b5] bg-[#f5f2e9] hover:bg-[#ded8c7] font-mono text-[11px] text-neutral-800 flex items-center gap-1 whitespace-nowrap transition-colors"
+          title="Open student dashboard"
         >
-          <LayoutDashboard className="w-3 h-3" />
+          <LayoutDashboard className="w-3 h-3 shrink-0" strokeWidth={1.5} absoluteStrokeWidth />
           <span className="hidden lg:inline">Dashboard</span>
         </Link>
 
         <Link
           to={userName ? '/account' : '/login'}
-          className="px-2 py-1 rounded border border-[#cdc7b5] bg-[#f5f2e9] hover:bg-[#ded8c7] font-mono text-[11px] text-neutral-800 flex items-center gap-1 whitespace-nowrap transition-colors"
+          className="ps-1.5 pe-2 py-1 rounded border border-[#cdc7b5] bg-[#f5f2e9] hover:bg-[#ded8c7] font-mono text-[11px] text-neutral-800 flex items-center gap-1 whitespace-nowrap transition-colors"
           title={userName ? `Account (${userName})` : 'Sign in to save lab runs'}
         >
-          <UserIcon className="w-3 h-3 text-[#d94813]" />
-          <span className="hidden sm:inline">{userName ?? 'Sign In'}</span>
+          <UserIcon className="w-3 h-3 shrink-0 text-[#d94813]" strokeWidth={1.5} absoluteStrokeWidth />
+          <span className="hidden sm:inline">{userName ?? 'Sign in'}</span>
         </Link>
 
         {showTitrationControls && (
@@ -104,16 +104,18 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
                   }
                   onOpenUnknownModal();
                 }}
-                className={`px-2 py-1 rounded transition-colors font-bold text-[11px] flex items-center gap-1 ${
+                className={`ps-1.5 pe-2 py-1 rounded transition-colors font-bold text-[11px] flex items-center gap-1 ${
                   labMode === 'unknown_challenge'
                     ? 'bg-amber-600 text-white shadow-xs'
                     : 'text-amber-800 hover:text-amber-950 hover:bg-[#d5cebd]'
                 }`}
               >
                 <FlaskConical
-                  className={`w-3 h-3 ${
+                  className={`w-3 h-3 shrink-0 ${
                     labMode === 'unknown_challenge' ? 'text-amber-200' : 'text-amber-800'
                   }`}
+                  strokeWidth={2}
+                  absoluteStrokeWidth
                 />
                 <span>Unknown</span>
                 {labMode === 'unknown_challenge' && (
@@ -132,14 +134,14 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
           aria-label="Toggle apparatus builder catalog"
           aria-expanded={isApparatusBuilder}
           aria-controls="apparatus-catalog-drawer"
-          className={`px-2 py-1 rounded-lg text-[11px] font-mono font-bold flex items-center gap-1.5 border transition-all whitespace-nowrap ${
+          className={`ps-1.5 pe-2 py-1 rounded-lg text-[11px] font-mono font-bold flex items-center gap-1.5 border transition-all whitespace-nowrap ${
             isApparatusBuilder
               ? 'bg-neutral-900 text-white border-neutral-900 shadow-sm'
               : 'bg-[#ded8c7] text-neutral-800 border-[#cdc7b5] hover:bg-[#d5cebd]'
           }`}
-          title="Open Apparatus Equipment Catalog to inspect and assemble laboratory glassware"
+          title="Open apparatus catalog to inspect and assemble glassware"
         >
-          <Layers className="w-3.5 h-3.5" />
+          <Layers className="w-3.5 h-3.5 shrink-0" strokeWidth={2} absoluteStrokeWidth />
           <span>Apparatus</span>
           {rigProgressLabel && (
             <span className="text-[10px] px-1 rounded bg-[#d94813] text-white font-mono">
@@ -154,15 +156,19 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
         </button>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-3 shrink-0">
         <button
           type="button"
           onClick={onToggleMute}
           className="w-9 h-9 flex items-center justify-center rounded-md text-neutral-600 hover:text-neutral-900 hover:bg-[#ded8c7] transition-colors"
-          title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-          aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
+          title={isMuted ? 'Unmute audio' : 'Mute audio'}
+          aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
         >
-          {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          {isMuted ? (
+            <VolumeX className="w-4 h-4" strokeWidth={2} absoluteStrokeWidth />
+          ) : (
+            <Volume2 className="w-4 h-4" strokeWidth={2} absoluteStrokeWidth />
+          )}
         </button>
 
         {typeof integrityScore === 'number' && (
@@ -178,10 +184,10 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
           disabled={saveState === 'saving'}
           title={
             userName
-              ? 'Save active experiment snapshot to your Dashboard'
+              ? 'Save active experiment snapshot to dashboard'
               : 'Sign in to save your active experiment snapshot'
           }
-          className={`px-2.5 py-1.5 rounded text-[11px] font-mono font-bold uppercase tracking-wide border transition-colors flex items-center gap-1 whitespace-nowrap ${
+          className={`ps-2 pe-2.5 py-1.5 rounded text-[11px] font-mono font-bold uppercase tracking-wide border transition-colors flex items-center gap-1 whitespace-nowrap ${
             saveState === 'saved'
               ? 'bg-emerald-700 text-white border-emerald-700'
               : saveState === 'error'
@@ -190,18 +196,18 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
           }`}
         >
           {saveState === 'saved' ? (
-            <BookmarkCheck className="w-3.5 h-3.5" />
+            <BookmarkCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={2} absoluteStrokeWidth />
           ) : (
-            <BookmarkPlus className="w-3.5 h-3.5" />
+            <BookmarkPlus className="w-3.5 h-3.5 shrink-0" strokeWidth={2} absoluteStrokeWidth />
           )}
           <span>
             {saveState === 'saving'
-              ? 'Saving...'
+              ? 'Saving…'
               : saveState === 'saved'
                 ? 'Saved'
                 : saveState === 'error'
-                  ? 'Save Failed'
-                  : 'Save Run'}
+                  ? 'Save failed'
+                  : 'Save run'}
           </span>
         </button>
 
@@ -211,20 +217,20 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenUnknownModal}
-                className="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-mono font-bold uppercase tracking-wide rounded transition-colors shadow-sm flex items-center gap-1 whitespace-nowrap"
+                className="ps-2 pe-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-mono font-bold uppercase tracking-wide rounded transition-colors shadow-sm flex items-center gap-1 whitespace-nowrap"
               >
-                <Award className="w-3.5 h-3.5 text-amber-200" />
-                <span>Submit Molarity</span>
+                <Award className="w-3.5 h-3.5 shrink-0 text-amber-200" strokeWidth={2} absoluteStrokeWidth />
+                <span>Submit molarity</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={onOpenNotebook}
-              className="px-2.5 py-1.5 bg-[#141416] hover:bg-neutral-800 text-white text-[11px] font-mono font-bold uppercase tracking-wide rounded transition-colors shadow-sm flex items-center gap-1.5 border border-neutral-700 whitespace-nowrap"
-              title="Open Laboratory Notebook, Inspect Data Points & Export CSV"
+              className="ps-2 pe-2.5 py-1.5 bg-[#141416] hover:bg-neutral-800 text-white text-[11px] font-mono font-bold uppercase tracking-wide rounded transition-colors shadow-sm flex items-center gap-1.5 border border-neutral-700 whitespace-nowrap"
+              title="Open laboratory notebook, inspect data points, and export CSV"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0 text-emerald-400" strokeWidth={2} absoluteStrokeWidth />
               <span className="hidden sm:inline">NOTEBOOK &amp; CSV</span>
               <span className="sm:hidden">NOTEBOOK</span>
             </button>
@@ -232,9 +238,9 @@ export const LabHeader: React.FC<LabHeaderProps> = ({
             <button
               type="button"
               onClick={onOpenDossier}
-              className="px-2.5 py-1.5 bg-[#d94813] hover:bg-[#b8380b] text-white text-[11px] font-mono font-bold uppercase tracking-wide rounded transition-colors shadow-sm flex items-center gap-1 whitespace-nowrap"
+              className="ps-2 pe-2.5 py-1.5 bg-[#d94813] hover:bg-[#b8380b] text-white text-[11px] font-mono font-bold uppercase tracking-wide rounded transition-colors shadow-sm flex items-center gap-1 whitespace-nowrap"
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Sparkles className="w-3.5 h-3.5 shrink-0" strokeWidth={2} absoluteStrokeWidth />
               <span>EVALUATION DOSSIER</span>
             </button>
           </>

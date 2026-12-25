@@ -118,7 +118,7 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
             score,
             summary:
               indSuitability.status === 'error'
-                ? `CRITICAL ERROR: ${activeIndProfile.name} is not an acid-base pH indicator. ${indSuitability.note}`
+                ? `Incompatible indicator: ${activeIndProfile.name} is not an acid-base pH indicator. ${indSuitability.note}`
                 : isWeak
                 ? `Standardization of CH3COOH (weak acid) with NaOH: dispensed ${titrationState.dispensedVolume.toFixed(2)} mL vs ${theoreticalVeq.toFixed(2)} mL theoretical equivalence volume (modeled pH ${theoreticalEqPh.toFixed(2)}).`
                 : `Standardization of HCl with NaOH: dispensed ${titrationState.dispensedVolume.toFixed(2)} mL vs 25.00 mL theoretical equivalence volume.`,
@@ -187,7 +187,7 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
           </div>
 
           {/* Body */}
-          <div className="p-6 overflow-y-auto space-y-5 text-neutral-800">
+          <div className="p-6 overflow-y-auto overscroll-contain space-y-5 text-neutral-800">
             {loading ? (
               <div className="py-16 text-center space-y-3">
                 <div className="w-8 h-8 mx-auto border-2 border-neutral-900 border-t-transparent rounded-full motion-safe:animate-spin" />

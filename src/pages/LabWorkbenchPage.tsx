@@ -30,7 +30,7 @@ const DistillationWorkspace = lazy(
 
 const WorkspaceFallback: React.FC = () => (
   <main className="flex-1 flex items-center justify-center bg-[#dad5c6] text-neutral-700 font-mono text-xs">
-    Loading 3D laboratory bench...
+    Loading 3D laboratory bench…
   </main>
 );
 
@@ -110,7 +110,7 @@ function LabBreadcrumbBar({
           to="/#experiments"
           className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#d94813] hover:underline whitespace-nowrap shrink-0"
         >
-          Switch Practical
+          Switch practical
           <ArrowRight className="w-3 h-3" />
         </Link>
 

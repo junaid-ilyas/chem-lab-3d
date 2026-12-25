@@ -41,7 +41,9 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
   unknownSampleName,
   dragContainerRef,
 }) => {
-  const [isExpanded, setIsExpanded] = useState<boolean>(true);
+  const [isExpanded, setIsExpanded] = useState<boolean>(() =>
+    typeof window === 'undefined' ? true : window.innerWidth >= 768
+  );
   const [chartMode, setChartMode] = useState<'standard' | 'derivative'>('standard');
   const svgRef = useRef<SVGSVGElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
@@ -295,7 +297,7 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
         onClick={(event) => onClick(event, () => setIsExpanded(true))}
         style={positionStyle}
         className="absolute top-4 right-4 sm:top-5 sm:right-6 md:right-8 rounded-lg border-2 border-neutral-900 bg-[#f5f2e9] shadow-lg pointer-events-auto z-20 flex items-center gap-2 px-2.5 py-1.5 cursor-grab active:cursor-grabbing touch-none hover:bg-[#eae5d8] transition-colors select-none"
-        title="Click to expand Titration Curve"
+        title="Expand titration curve"
         aria-label="Expand titration curve"
       >
         <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-neutral-900">

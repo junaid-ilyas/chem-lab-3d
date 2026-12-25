@@ -195,7 +195,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
       {isExpanded ? (
         <div
           ref={cardRef}
-          className="absolute top-4 left-4 sm:top-5 sm:left-5 w-56 h-56 sm:w-64 sm:h-64 md:w-72 md:h-72 aspect-square rounded-xl border-[2.5px] border-neutral-900 bg-[#dfd9ca] shadow-2xl overflow-hidden pointer-events-auto z-20 flex flex-col"
+          className="absolute top-4 start-4 sm:top-5 sm:start-5 w-56 h-56 sm:w-64 sm:h-64 md:w-72 md:h-72 aspect-square rounded-xl border-[2.5px] border-neutral-900 bg-[#dfd9ca] shadow-2xl overflow-hidden pointer-events-auto z-20 flex flex-col"
           style={{
             boxShadow: '0 16px 28px -8px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.1)',
           }}
@@ -237,7 +237,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
           </div>
 
           {/* Interior Chamber with Soft Laboratory Backing - Left-Aligned Burette */}
-          <div className="relative flex-1 w-full bg-gradient-to-b from-[#e6e0d2] via-[#dfd9cb] to-[#d6cfbe] overflow-hidden flex items-center justify-start pl-2.5 sm:pl-3.5">
+          <div className="relative flex-1 w-full bg-gradient-to-b from-[#e6e0d2] via-[#dfd9cb] to-[#d6cfbe] overflow-hidden flex items-center justify-start ps-2.5 sm:ps-3.5">
             {/* The Vertical Burette Glass Cylinder (Left Aligned) */}
             <div className="relative w-20 sm:w-24 h-full border-x-2 border-neutral-400/80 bg-gradient-to-r from-neutral-300/30 via-white/25 to-neutral-300/30 overflow-hidden shadow-inner shrink-0">
               {/* Glass Longitudinal Specular Highlights */}
@@ -359,7 +359,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
                           }`}
                         />
                         {isWholeMl && (
-                          <span className="text-[10px] font-mono font-bold text-neutral-900 ml-1 select-none">
+                          <span className="text-[10px] font-mono font-bold text-neutral-900 ms-1 select-none">
                             {Math.round(tickValue)}
                           </span>
                         )}
@@ -397,7 +397,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
               />
 
               {/* Callout readout label displaying apparent reading */}
-              <div className="mr-1 sm:mr-2 flex flex-col items-end">
+              <div className="me-1 sm:me-2 flex flex-col items-end">
                 <div className="text-xs font-mono font-bold tracking-tight text-neutral-900 whitespace-nowrap bg-[#dfd9cb]/95 border border-neutral-800/40 py-0.5 px-1.5 rounded shadow-sm">
                   <span className={`${parallax.isAligned ? 'text-[#ea580c]' : 'text-amber-700'} mr-1`}>
                     ---
@@ -441,7 +441,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
                   title="Level your eye line to 0.0° to eliminate parallax error"
                 >
                   <RotateCcw className="w-2.5 h-2.5" />
-                  <span>Level Eye (0°)</span>
+                  <span>Level eye (0°)</span>
                 </button>
               ) : (
                 <div className="flex items-center gap-1 text-[9px] text-amber-400 font-semibold">
@@ -491,8 +491,8 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
           onPointerCancel={onPointerCancel}
           onClick={(event) => onClick(event, () => setIsExpanded(true))}
           style={positionStyle}
-          className="absolute top-4 left-4 sm:top-5 sm:left-5 rounded-lg border-2 border-neutral-900 bg-[#dfd9ca] shadow-lg pointer-events-auto z-20 flex items-center gap-2 px-2.5 py-1.5 cursor-grab active:cursor-grabbing touch-none hover:bg-[#d6cfbe] transition-colors"
-          title="Click to expand meniscus zoom box & adjust eye level"
+          className="absolute top-4 start-4 sm:top-5 sm:start-5 rounded-lg border-2 border-neutral-900 bg-[#dfd9ca] shadow-lg pointer-events-auto z-20 flex items-center gap-2 px-2.5 py-1.5 cursor-grab active:cursor-grabbing touch-none hover:bg-[#d6cfbe] transition-colors"
+          title="Expand meniscus zoom box and adjust eye level"
         >
           <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-neutral-900">
             <ZoomIn className="w-3.5 h-3.5 text-amber-700" />

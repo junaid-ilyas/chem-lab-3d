@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
+import { motion } from 'motion/react';
 import { ApparatusSchematic } from '../components/ApparatusSchematic';
 import { SiteFooter } from '../components/SiteFooter';
 import { SiteNavbar } from '../components/SiteNavbar';
@@ -18,7 +19,7 @@ const CARD_CATEGORY: Record<ExperimentType, string> = {
 const HIGHLIGHTS = [
   {
     value: '4 Stations',
-    detail: 'Titration, Salt Analysis, Crystals, Distillation',
+    detail: 'Titration, Salt Analysis, Crystallization, Distillation',
   },
   {
     value: '0.05 mL',
@@ -52,6 +53,25 @@ const METHODOLOGY_STEPS = [
   },
 ];
 
+const HERO_CONTAINER_VARIANTS = {
+  hidden: {},
+  visible: {
+    transition: {
+      staggerChildren: 0.08,
+    },
+  },
+};
+
+const HERO_ITEM_VARIANTS = {
+  hidden: { opacity: 0, y: 10, filter: 'blur(4px)' },
+  visible: {
+    opacity: 1,
+    y: 0,
+    filter: 'blur(0px)',
+    transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] as const },
+  },
+};
+
 export const LandingPage: React.FC = () => {
   const { user, enterGuestMode } = useAuth();
   const location = useLocation();
@@ -73,40 +93,66 @@ export const LandingPage: React.FC = () => {
         {/* Hero section */}
         <section className="max-w-7xl mx-auto px-5 sm:px-8 pt-12 sm:pt-16 pb-12">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-            <div className="lg:col-span-6 space-y-5">
-              <p className="text-sm font-semibold text-[#d94813]">
+            <motion.div
+              className="lg:col-span-6 space-y-5"
+              variants={HERO_CONTAINER_VARIANTS}
+              initial="hidden"
+              animate="visible"
+            >
+              <motion.p
+                variants={HERO_ITEM_VARIANTS}
+                className="text-sm font-semibold text-[#d94813]"
+              >
                 Virtual Chemistry Laboratory
-              </p>
+              </motion.p>
 
-              <h1 className="text-4xl sm:text-[52px] font-bold tracking-[-0.03em] leading-[1.08] text-[#141416]">
+              <motion.h1
+                variants={HERO_ITEM_VARIANTS}
+                className="text-4xl sm:text-[52px] font-bold tracking-[-0.03em] leading-[1.08] text-[#141416] text-balance"
+              >
                 Practice laboratory chemistry with calm, realistic 3D glassware.
-              </h1>
+              </motion.h1>
 
-              <p className="text-base sm:text-[17px] leading-relaxed text-neutral-700 max-w-xl">
+              <motion.p
+                variants={HERO_ITEM_VARIANTS}
+                className="text-base sm:text-[17px] leading-relaxed text-neutral-700 max-w-xl text-pretty"
+              >
                 Perform volumetric titrations, qualitative salt tests, crystallization, and thermal
                 distillation in a low-glare matte workspace built for long study sessions.
-              </p>
+              </motion.p>
 
-              <div className="flex flex-wrap items-center gap-5 pt-2">
+              <motion.div
+                variants={HERO_ITEM_VARIANTS}
+                className="flex flex-wrap items-center gap-x-6 gap-y-3 pt-2"
+              >
                 <a
                   href="#experiments"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#141416] text-white text-sm font-semibold hover:bg-neutral-800 transition-colors"
+                  className="group inline-flex items-center gap-2 ps-5 pe-4.5 py-3 rounded-lg bg-[#141416] text-white text-sm font-semibold hover:bg-neutral-800 active:scale-[0.96] transition-[background-color,transform] duration-150 ease-out"
                 >
-                  Browse Experiments
-                  <ArrowRight className="w-4 h-4" />
+                  Browse experiments
+                  <ArrowRight
+                    className="w-4 h-4 shrink-0 rtl:-scale-x-100 transition-transform duration-150 ease-out group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5"
+                    strokeWidth={2}
+                    absoluteStrokeWidth
+                  />
                 </a>
 
                 <Link
                   to="/dashboard"
-                  className="text-sm font-semibold text-neutral-800 hover:text-[#d94813] transition-colors"
+                  className="relative py-2 -my-2 text-sm font-semibold text-neutral-800 underline underline-offset-4 decoration-neutral-400 hover:text-[#d94813] hover:decoration-[#d94813] transition-colors duration-150 ease-out"
                 >
-                  Open Student Dashboard
+                  Open student dashboard
                 </Link>
-              </div>
-            </div>
+              </motion.div>
+            </motion.div>
 
             {/* Hero schematic window harmonizing with matte lab bench */}
-            <div className="lg:col-span-6">
+            <motion.div
+              className="lg:col-span-6"
+              initial={{ opacity: 0, y: 12, filter: 'blur(4px)' }}
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+              transition={{ duration: 0.4, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
+            >
               <div className="lab-graph-grid rounded-2xl border border-[#cdc7b5] p-6 sm:p-8">
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
                   <div className="sm:col-span-5 flex justify-center">
@@ -162,23 +208,23 @@ export const LandingPage: React.FC = () => {
                         <polygon points="32,12 86,26 84,32 30,18" fill="#dbeafe" stroke="#141416" strokeWidth="1.2" />
                         <path d="M 92 22 L 98 22 L 105 38 L 85 38 Z" fill="#bae6fd" stroke="#141416" strokeWidth="1.4" />
                       </svg>
-                      <div className="text-right font-mono">
-                        <div className="text-xs font-bold text-[#141416]">100.0 C</div>
+                      <div className="min-w-0 text-end font-mono">
+                        <div className="text-xs font-bold text-[#141416]">100.0 °C</div>
                         <div className="text-xs text-neutral-600">Coolant Loop</div>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
+            </motion.div>
           </div>
 
           {/* 4-column spec strip */}
-          <div className="mt-12 rounded-2xl border border-[#cdc7b5] bg-[#f5f2e9] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#cdc7b5]">
+          <div className="mt-12 rounded-2xl border border-[#cdc7b5] bg-[#cdc7b5] overflow-hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px">
             {HIGHLIGHTS.map((item) => (
-              <div key={item.value} className="p-5 sm:p-6 space-y-1">
+              <div key={item.value} className="bg-[#f5f2e9] p-5 sm:p-6 space-y-1">
                 <div className="text-lg font-bold text-[#141416] tabular-nums">{item.value}</div>
-                <p className="text-xs text-neutral-700 leading-relaxed">{item.detail}</p>
+                <p className="text-xs text-neutral-700 leading-relaxed text-pretty">{item.detail}</p>
               </div>
             ))}
           </div>
@@ -189,20 +235,24 @@ export const LandingPage: React.FC = () => {
           <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-8">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="space-y-1">
-                <h2 className="text-2xl font-bold tracking-tight text-[#141416]">
+                <h2 className="text-2xl font-bold tracking-tight text-[#141416] text-balance">
                   Available Experiments
                 </h2>
-                <p className="text-sm text-neutral-700">
+                <p className="text-sm text-neutral-700 text-pretty">
                   Choose a practical to open its dedicated 3D workbench.
                 </p>
               </div>
 
               <Link
                 to="/dashboard"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#d94813] hover:underline"
+                className="group inline-flex items-center gap-1.5 py-2 -my-2 text-sm font-semibold text-[#d94813] hover:underline"
               >
                 View dashboard &amp; saved runs
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight
+                  className="w-3.5 h-3.5 shrink-0 rtl:-scale-x-100 transition-transform duration-150 ease-out group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5"
+                  strokeWidth={2}
+                  absoluteStrokeWidth
+                />
               </Link>
             </div>
 
@@ -210,7 +260,7 @@ export const LandingPage: React.FC = () => {
               {EXPERIMENT_CATALOG.map((exp) => (
                 <article
                   key={exp.id}
-                  className="rounded-xl border border-[#cdc7b5] bg-[#eae5d8] overflow-hidden flex flex-col justify-between hover:border-[#141416] transition-colors"
+                  className="rounded-xl border border-[#cdc7b5] bg-[#eae5d8] overflow-hidden flex flex-col justify-between hover:border-[#141416] transition-[border-color] duration-150 ease-out"
                 >
                   <div>
                     <div className="lab-graph-grid border-b border-[#cdc7b5] p-3">
@@ -220,7 +270,7 @@ export const LandingPage: React.FC = () => {
                       <div className="text-xs font-mono text-neutral-600">
                         {CARD_CATEGORY[exp.id]}
                       </div>
-                      <h3 className="text-base font-bold text-[#141416] leading-snug">
+                      <h3 className="text-base font-bold text-[#141416] leading-snug text-balance">
                         {exp.title}
                       </h3>
                     </div>
@@ -232,10 +282,14 @@ export const LandingPage: React.FC = () => {
                       onClick={() => {
                         if (!user) enterGuestMode();
                       }}
-                      className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#d94813] hover:text-[#b8380b]"
+                      className="group relative inline-flex items-center gap-1.5 py-1.5 -my-1.5 text-sm font-semibold text-[#d94813] hover:text-[#b8380b] transition-colors duration-150 ease-out after:absolute after:-inset-y-1.5 after:-inset-x-2"
                     >
-                      Open workbench
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      Open {exp.shortTitle.replace(/^\d+\s+/, '').toLowerCase()} workbench
+                      <ArrowRight
+                        className="w-3.5 h-3.5 shrink-0 rtl:-scale-x-100 transition-transform duration-150 ease-out group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5"
+                        strokeWidth={2}
+                        absoluteStrokeWidth
+                      />
                     </Link>
                   </div>
                 </article>
@@ -250,8 +304,8 @@ export const LandingPage: React.FC = () => {
             {METHODOLOGY_STEPS.map((step) => (
               <div key={step.index} className="space-y-2.5">
                 <div className="text-xs font-mono text-[#d94813] font-semibold">{step.index}</div>
-                <h2 className="text-lg font-bold text-[#141416]">{step.title}</h2>
-                <p className="text-sm text-neutral-800 leading-relaxed">{step.body}</p>
+                <h2 className="text-lg font-bold text-[#141416] text-balance">{step.title}</h2>
+                <p className="text-sm text-neutral-800 leading-relaxed text-pretty">{step.body}</p>
               </div>
             ))}
           </div>

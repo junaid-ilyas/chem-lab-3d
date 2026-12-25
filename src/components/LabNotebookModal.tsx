@@ -180,7 +180,7 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
                 onClick={onClose}
                 aria-label="Close laboratory notebook modal"
                 className="p-1.5 hover:bg-neutral-800/10 rounded-lg text-neutral-600 hover:text-black transition-colors"
-                title="Close Notebook"
+                title="Close notebook"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -217,7 +217,7 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
           </div>
 
           {/* Body Content */}
-          <div className="flex-1 overflow-y-auto p-5">
+          <div className="flex-1 overflow-y-auto overscroll-contain p-5">
             {activeTab === 'table' ? (
               <div className="space-y-4">
                 {/* Table Header Info */}
@@ -252,7 +252,7 @@ export const LabNotebookModal: React.FC<LabNotebookModalProps> = ({
 
                 {/* Data Table */}
                 <div className="border border-[#cdc7b5] rounded-lg overflow-hidden bg-white shadow-xs">
-                  <div className="max-h-[50vh] overflow-y-auto">
+                  <div className="max-h-[50vh] overflow-y-auto overscroll-contain">
                     <table className="w-full text-left text-xs font-mono border-collapse">
                       <thead className="bg-[#eae5d8] border-b border-[#cdc7b5] sticky top-0 z-10 text-neutral-700">
                         <tr>

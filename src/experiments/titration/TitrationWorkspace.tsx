@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { Calculator, Check, FlaskConical, RotateCcw } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Calculator, Check, FlaskConical, PanelRightOpen, RotateCcw, X } from 'lucide-react';
 import { ThreeLabCanvas } from '../../components/ThreeLabCanvas';
 import { MeniscusZoomBox } from '../../components/MeniscusZoomBox';
 import { TitrationChart } from '../../components/TitrationChart';
@@ -60,6 +60,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
 
   const isRedoxSystem = titrationState.acidType === 'redox_oxalate';
   const canvasRef = useRef<HTMLDivElement>(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const activeAcidProfile = ACID_PROFILES[titrationState.acidType] || ACID_PROFILES.hydrochloric_acid;
   const effectiveEquivalenceVolume =
     labMode === 'unknown_challenge'
@@ -176,13 +177,41 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
               isUnknownMode={labMode === 'unknown_challenge'}
               unknownSampleName={UNKNOWN_SAMPLES[activeUnknownId].name}
               dragContainerRef={canvasRef}
-              className="absolute top-4 right-4 sm:top-5 sm:right-6 md:right-8 w-72 sm:w-80"
+              className="absolute top-4 end-4 sm:top-5 sm:end-6 md:end-8 w-72 sm:w-80"
             />
           </div>
         </div>
 
+        {isSidebarOpen && (
+          <div
+            className="fixed inset-0 z-20 bg-black/30 lg:hidden"
+            onClick={() => setIsSidebarOpen(false)}
+            aria-hidden="true"
+          />
+        )}
+
         {/* Right Sidebar: Protocol & State Verification Ledger */}
-        <aside className="lab-panel-contain hidden lg:flex w-72 xl:w-80 bg-[#eae5d8] border-l border-[#cdc7b5] h-full flex-col p-4 shrink-0 overflow-y-auto space-y-4">
+        <aside
+          id="titration-protocol-sidebar"
+          className={`lab-panel-contain ${
+            isSidebarOpen
+              ? 'flex fixed lg:static inset-y-0 end-0 z-30 shadow-2xl'
+              : 'hidden lg:flex'
+          } w-72 xl:w-80 bg-[#eae5d8] border-s border-[#cdc7b5] h-full flex-col p-4 shrink-0 overflow-y-auto overscroll-contain space-y-4`}
+        >
+          <div className="flex items-center justify-between lg:hidden pb-2 border-b border-[#cdc7b5]">
+            <span className="text-xs font-mono font-bold uppercase tracking-wider text-neutral-800">
+              Protocol &amp; Indicator
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsSidebarOpen(false)}
+              className="p-1.5 rounded border border-[#cdc7b5] bg-[#f5f2e9] text-neutral-800 hover:bg-[#ded8c7]"
+              aria-label="Close protocol sidebar"
+            >
+              <X className="w-4 h-4 shrink-0" strokeWidth={2} absoluteStrokeWidth />
+            </button>
+          </div>
           <div>
             <div className="text-[11px] font-mono uppercase tracking-wider text-neutral-500">
               LABORATORY PROTOCOL · STEP 0{currentStep}/04
@@ -215,20 +244,20 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
           </div>
 
           {labMode === 'unknown_challenge' ? (
-            <div className="bg-[#f5f2e9] technical-border rounded-md p-3 space-y-2.5 border-2 border-amber-600/40">
+            <div className="bg-[#f5f2e9] technical-border rounded-xl p-3 space-y-2.5 border-2 border-amber-600/40">
               <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-amber-900 border-b border-[#ded8c7] pb-1 font-bold">
                 <span className="flex items-center gap-1.5">
-                  <FlaskConical className="w-3.5 h-3.5 text-amber-700" />
+                  <FlaskConical className="w-3.5 h-3.5 shrink-0 text-amber-700" strokeWidth={2} absoluteStrokeWidth />
                   <span>UNKNOWN ALIQUOT IN FLASK</span>
                 </span>
-                <span className="bg-amber-300 text-amber-950 px-1.5 py-0.2 rounded font-mono font-extrabold text-[9px]">
+                <span className="bg-amber-300 text-amber-950 px-1.5 py-0.2 rounded font-mono font-extrabold text-[9px] shrink-0">
                   CHALLENGE
                 </span>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-[#ede7d8] border border-[#ded8c7] flex items-center justify-between">
-                <div>
-                  <div className="font-mono font-bold text-xs text-neutral-950">
+              <div className="p-2.5 rounded-md bg-[#ede7d8] border border-[#ded8c7] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-mono font-bold text-xs text-neutral-950 truncate">
                     {UNKNOWN_SAMPLES[activeUnknownId].displayName}
                   </div>
                   <div className="text-[10px] font-mono text-neutral-600">
@@ -236,19 +265,21 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setIsUnknownModalOpen(true)}
-                  className="px-2 py-1 bg-neutral-900 hover:bg-neutral-800 text-white font-mono text-[10px] font-bold rounded transition-colors"
+                  className="px-2 py-1 bg-neutral-900 hover:bg-neutral-800 text-white font-mono text-[10px] font-bold rounded transition-colors shrink-0"
                 >
                   Change
                 </button>
               </div>
 
               <button
+                type="button"
                 onClick={() => setIsUnknownModalOpen(true)}
                 className="w-full py-2 bg-amber-600 hover:bg-amber-500 text-white rounded font-mono text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-colors"
               >
-                <Calculator className="w-3.5 h-3.5" />
-                <span>Calculate & Submit Molarity</span>
+                <Calculator className="w-3.5 h-3.5 shrink-0" strokeWidth={2} absoluteStrokeWidth />
+                <span>Calculate & submit molarity</span>
               </button>
             </div>
           ) : (
@@ -268,7 +299,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
                     <button
                       key={option.id}
                       onClick={() => handleSelectAnalyte(option.id)}
-                      className={`px-2.5 py-2 text-left rounded text-xs font-mono font-bold border transition-colors flex flex-col gap-0.5 ${
+                      className={`px-2.5 py-2 text-start rounded text-xs font-mono font-bold border transition-colors flex flex-col gap-0.5 ${
                         option.fullWidth ? 'col-span-2' : ''
                       } ${
                         isActive
@@ -308,21 +339,21 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
               <span className="text-neutral-700">
                 Burette charged [{titrationState.buretteInitialVolume.toFixed(1)} mL]
               </span>
-              <span className="text-emerald-700 font-bold flex items-center gap-1">
-                <Check className="w-3.5 h-3.5" />
-                <Check className="w-3.5 h-3.5 -ml-2" />
+              <span className="text-emerald-700 font-bold flex items-center gap-1 shrink-0">
+                <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2} absoluteStrokeWidth />
+                <Check className="w-3.5 h-3.5 shrink-0 -ms-2" strokeWidth={2} absoluteStrokeWidth />
               </span>
             </div>
 
             <div className="flex items-center justify-between text-xs font-mono">
               <span className="text-neutral-700">Stopcock sealed [{titrationState.flowMode}]</span>
               <span
-                className={`font-bold flex items-center gap-1 ${
+                className={`font-bold flex items-center gap-1 shrink-0 ${
                   titrationState.flowMode === 'CLOSED' ? 'text-emerald-700' : 'text-amber-700'
                 }`}
               >
-                <Check className="w-3.5 h-3.5" />
-                <Check className="w-3.5 h-3.5 -ml-2" />
+                <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2} absoluteStrokeWidth />
+                <Check className="w-3.5 h-3.5 shrink-0 -ms-2" strokeWidth={2} absoluteStrokeWidth />
               </span>
             </div>
 
@@ -330,8 +361,8 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
               <span className="text-neutral-700">
                 Flask: {titrationState.acidVolume.toFixed(1)} mL {activeAcidProfile.formula} + Indicator
               </span>
-              <span className="text-emerald-700 font-bold">
-                <Check className="w-3.5 h-3.5" />
+              <span className="text-emerald-700 font-bold shrink-0">
+                <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2} absoluteStrokeWidth />
               </span>
             </div>
 
@@ -359,19 +390,19 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
       </main>
 
       {/* Bottom Control Strip */}
-      <footer className="h-20 border-t border-[#cdc7b5] bg-[#eae5d8] px-4 flex items-center justify-between shrink-0 select-none">
-        <div className="flex flex-col gap-1">
+      <footer className="min-h-20 border-t border-[#cdc7b5] bg-[#eae5d8] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0 select-none">
+        <div className="min-w-0 flex-1 flex flex-col gap-1.5">
           <div className="text-[11px] font-mono text-neutral-700 font-semibold tracking-wide">
             Burette 1 · {titrationState.baseConcentration.toFixed(3)} M {isRedoxSystem ? 'KMnO₄' : 'NaOH'}
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 disabled={!isRigReady}
                 onClick={() => handleSetFlowMode('CLOSED')}
-                className={`px-4 py-2 text-xs font-mono font-bold uppercase rounded border transition-colors disabled:opacity-45 ${
+                className={`px-3 sm:px-4 py-2 text-xs font-mono font-bold uppercase rounded border transition-colors disabled:opacity-45 ${
                   titrationState.flowMode === 'CLOSED'
                     ? 'bg-[#141416] text-white border-[#141416]'
                     : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border-[#cdc7b5]'
@@ -383,7 +414,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
                 type="button"
                 disabled={!isRigReady}
                 onClick={() => handleSetFlowMode('DROPWISE')}
-                className={`px-4 py-2 text-xs font-mono font-bold uppercase rounded border transition-colors disabled:opacity-45 ${
+                className={`px-3 sm:px-4 py-2 text-xs font-mono font-bold uppercase rounded border transition-colors disabled:opacity-45 ${
                   titrationState.flowMode === 'DROPWISE'
                     ? 'bg-[#141416] text-white border-[#141416]'
                     : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border-[#cdc7b5]'
@@ -395,7 +426,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
                 type="button"
                 disabled={!isRigReady}
                 onClick={() => handleSetFlowMode('STREAM')}
-                className={`px-4 py-2 text-xs font-mono font-bold uppercase rounded border transition-colors disabled:opacity-45 ${
+                className={`px-3 sm:px-4 py-2 text-xs font-mono font-bold uppercase rounded border transition-colors disabled:opacity-45 ${
                   titrationState.flowMode === 'STREAM'
                     ? 'bg-[#141416] text-white border-[#141416]'
                     : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border-[#cdc7b5]'
@@ -405,9 +436,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
               </button>
             </div>
 
-            <div className="h-6 w-[1px] bg-[#cdc7b5] mx-1" />
-
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 disabled={!isRigReady}
@@ -437,72 +466,83 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
               </button>
             </div>
 
-            <div className="h-6 w-[1px] bg-[#cdc7b5] mx-1" />
-
             <div className="flex items-center gap-1.5">
               {!titrationState.hasHangingHalfDrop ? (
                 <button
                   type="button"
                   disabled={!isRigReady}
                   onClick={handleHangHalfDrop}
-                  className="px-3 py-2 text-xs font-mono font-bold rounded bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border border-[#cdc7b5] transition-colors flex items-center gap-1.5 disabled:opacity-45"
+                  className="ps-2.5 pe-3 py-2 text-xs font-mono font-bold rounded bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border border-[#cdc7b5] transition-colors flex items-center gap-1.5 disabled:opacity-45"
                   title="Hang a 0.025 mL micro-droplet on the burette capillary jet tip"
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
-                  Hang Half-Drop (0.025 mL)
+                  <span className="w-1.5 h-1.5 shrink-0 rounded-full bg-sky-500" />
+                  Hang half-drop (0.025 mL)
                 </button>
               ) : (
                 <button
                   type="button"
                   disabled={!isRigReady}
                   onClick={handleTouchOffHalfDrop}
-                  className="px-3 py-2 text-xs font-mono font-bold rounded bg-amber-500 hover:bg-amber-400 text-neutral-950 border border-amber-600 transition-all flex items-center gap-1.5 shadow-sm motion-safe:animate-pulse disabled:opacity-45"
+                  className="ps-2.5 pe-3 py-2 text-xs font-mono font-bold rounded bg-amber-500 hover:bg-amber-400 text-neutral-950 border border-amber-600 transition-all flex items-center gap-1.5 shadow-sm motion-safe:animate-pulse disabled:opacity-45"
                   title="Touch-off suspended droplet against flask wall or rinse down with deionized water"
                 >
-                  <span className="w-2 h-2 rounded-full bg-white motion-safe:animate-ping" />
-                  Touch-Off Half-Drop
+                  <span className="w-2 h-2 shrink-0 rounded-full bg-white motion-safe:animate-ping" />
+                  Touch off half-drop
                 </button>
               )}
             </div>
 
-            <div className="h-6 w-[1px] bg-[#cdc7b5] mx-1" />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!isRigReady}
+                onClick={handleToggleStirrer}
+                className={`px-3 py-2 text-xs font-mono font-semibold rounded border transition-colors disabled:opacity-45 ${
+                  titrationState.isStirring
+                    ? 'bg-neutral-800 text-white border-neutral-800'
+                    : 'bg-[#ded8c7] text-neutral-600 border-[#cdc7b5]'
+                }`}
+              >
+                STIRRER {titrationState.isStirring ? '350 RPM' : 'OFF'}
+              </button>
 
-            <button
-              type="button"
-              disabled={!isRigReady}
-              onClick={handleToggleStirrer}
-              className={`px-3 py-2 text-xs font-mono font-semibold rounded border transition-colors disabled:opacity-45 ${
-                titrationState.isStirring
-                  ? 'bg-neutral-800 text-white border-neutral-800'
-                  : 'bg-[#ded8c7] text-neutral-600 border-[#cdc7b5]'
-              }`}
-            >
-              STIRRER {titrationState.isStirring ? '350 RPM' : 'OFF'}
-            </button>
+              <button
+                type="button"
+                onClick={handleReset}
+                className="p-2 text-neutral-700 hover:text-neutral-900 bg-[#ded8c7] hover:bg-[#d3ccba] border border-[#cdc7b5] rounded transition-colors"
+                title="Refill burette and reset experiment"
+                aria-label="Refill burette and reset experiment"
+              >
+                <RotateCcw className="w-4 h-4 shrink-0" strokeWidth={2} absoluteStrokeWidth />
+              </button>
 
-            <button
-              onClick={handleReset}
-              className="p-2 text-neutral-700 hover:text-neutral-900 bg-[#ded8c7] hover:bg-[#d3ccba] border border-[#cdc7b5] rounded transition-colors"
-              title="Refill Burette & Reset Experiment"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setIsSidebarOpen(true)}
+                aria-expanded={isSidebarOpen}
+                aria-controls="titration-protocol-sidebar"
+                className="lg:hidden ps-2.5 pe-3 py-2 text-xs font-mono font-semibold rounded border border-[#cdc7b5] bg-[#f5f2e9] text-neutral-900 hover:bg-[#ded8c7] transition-colors inline-flex items-center gap-1.5"
+              >
+                <PanelRightOpen className="w-3.5 h-3.5 shrink-0 text-[#d94813]" strokeWidth={2} absoluteStrokeWidth />
+                <span>Protocol</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="h-16 bg-[#141416] technical-border-dark rounded-md px-6 flex items-center justify-center gap-8 shadow-inner">
-          <div className="flex items-baseline gap-3">
-            <span className="text-neutral-400 font-mono text-sm uppercase">pH</span>
-            <span className="text-white font-mono text-3xl font-bold tracking-wider tabular-nums">
+        <div className="h-14 sm:h-16 bg-[#141416] technical-border-dark rounded-md px-4 sm:px-6 flex items-center justify-center gap-5 sm:gap-8 shadow-inner shrink-0">
+          <div className="flex items-baseline gap-2.5 sm:gap-3">
+            <span className="text-neutral-400 font-mono text-xs sm:text-sm uppercase">pH</span>
+            <span className="text-white font-mono text-2xl sm:text-3xl font-bold tracking-wider tabular-nums">
               {currentPh.toFixed(2)}
             </span>
           </div>
 
           <div className="flex items-baseline gap-1">
-            <span className="text-[#ea580c] font-mono text-3xl font-bold tracking-wider tabular-nums">
+            <span className="text-[#ea580c] font-mono text-2xl sm:text-3xl font-bold tracking-wider tabular-nums">
               {titrationState.dispensedVolume.toFixed(2)}
             </span>
-            <span className="text-[#ea580c] font-mono text-sm font-semibold">mL</span>
+            <span className="text-[#ea580c] font-mono text-xs sm:text-sm font-semibold">mL</span>
           </div>
         </div>
       </footer>

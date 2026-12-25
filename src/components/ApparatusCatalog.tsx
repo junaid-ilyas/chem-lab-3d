@@ -540,7 +540,7 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, buil
         animate={{ x: 0, opacity: 1 }}
         exit={{ x: -280, opacity: 0 }}
         transition={{ duration: 0.22, ease: 'easeOut' }}
-        className="lab-panel-contain absolute lg:static inset-y-0 left-0 z-30 w-72 max-w-[85vw] bg-[#f5f2e9] border-r border-[#cdc7b5] h-full flex flex-col shrink-0 overflow-y-auto shadow-xl"
+        className="lab-panel-contain absolute lg:static inset-y-0 left-0 z-30 w-72 max-w-[85vw] bg-[#f5f2e9] border-r border-[#cdc7b5] h-full flex flex-col shrink-0 overflow-y-auto overscroll-contain shadow-xl"
       >
         {/* Header & Mode Switcher */}
         <div className="px-4 py-3 border-b border-[#cdc7b5] bg-[#eae5d8] shrink-0 space-y-2.5">
@@ -683,7 +683,7 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, buil
       )}
 
       {/* Equipment Slots */}
-      <div className="p-3 space-y-2.5 flex-1 overflow-y-auto">
+      <div className="p-3 space-y-2.5 flex-1 overflow-y-auto overscroll-contain">
         {builder.slots.map((item, index) => renderSlotCard(item, index))}
       </div>
 
@@ -743,7 +743,7 @@ export const ApparatusCatalog: React.FC<ApparatusCatalogProps> = ({ isOpen, buil
                     No saved rigs for this experiment yet.
                   </p>
                 ) : (
-                  <div className="space-y-1 max-h-32 overflow-y-auto pr-0.5">
+                  <div className="space-y-1 max-h-32 overflow-y-auto overscroll-contain pr-0.5">
                     {savedRigs.map((rig) => (
                       <div
                         key={rig.id}

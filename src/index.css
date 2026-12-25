@@ -12,6 +12,10 @@
 }
 
 @layer base {
+  html {
+    scroll-padding-block-start: 4rem;
+  }
+
   body {
     background-color: #eae5d8;
     color: #141416;

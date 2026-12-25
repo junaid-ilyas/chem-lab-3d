@@ -35,7 +35,7 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between text-[10px] text-neutral-600 uppercase font-bold tracking-wider">
         <span className="flex items-center gap-1.5 text-neutral-800">
-          <Pipette className="w-3.5 h-3.5 text-orange-600" />
+          <Pipette className="w-3.5 h-3.5 text-orange-600" strokeWidth={2} absoluteStrokeWidth />
           INDICATOR REAGENT TRAY
         </span>
         <span className="text-neutral-500">SELECT 1 OF 5</span>
@@ -52,7 +52,7 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
             <button
               key={indKey}
               onClick={() => onSelectIndicator(indKey)}
-              className={`p-2 rounded border flex flex-col items-center justify-between transition-all select-none text-left relative ${
+              className={`p-2 rounded border flex flex-col items-center justify-between transition-all select-none text-start relative ${
                 isSelected
                   ? 'border-neutral-900 bg-[#eae5d8] shadow-sm ring-1 ring-neutral-900'
                   : 'border-[#cdc7b5] bg-[#faf8f2] hover:bg-[#eae5d8]/70 hover:border-neutral-600'
@@ -65,7 +65,7 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
             >
               {/* Suitability Dot */}
               <div
-                className={`absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${
+                className={`absolute top-1.5 end-1.5 w-1.5 h-1.5 rounded-full ${
                   indSuitability.status === 'optimal'
                     ? 'bg-emerald-600'
                     : indSuitability.status === 'acceptable'
@@ -128,8 +128,8 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
             className="w-4 h-4 rounded-full border border-neutral-400 shadow-inner shrink-0"
             style={{ backgroundColor: colorProfile.hex }}
           />
-          <div className="truncate flex-1">
-            <span className="font-semibold text-neutral-900 text-xs block truncate">
+          <div className="min-w-0 flex-1">
+            <span className="font-semibold text-neutral-900 text-xs block text-pretty">
               {colorProfile.description}
             </span>
           </div>
@@ -146,11 +146,11 @@ export const IndicatorSelector: React.FC<IndicatorSelectorProps> = ({
           }`}
         >
           {suitability.status === 'optimal' ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" strokeWidth={2} absoluteStrokeWidth />
           ) : suitability.status === 'acceptable' ? (
-            <Info className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+            <Info className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" strokeWidth={2} absoluteStrokeWidth />
           ) : (
-            <AlertTriangle className="w-3.5 h-3.5 text-red-700 shrink-0 mt-0.5" />
+            <AlertTriangle className="w-3.5 h-3.5 text-red-700 shrink-0 mt-0.5" strokeWidth={2} absoluteStrokeWidth />
           )}
           <div>
             <span className="font-bold uppercase tracking-wider block">

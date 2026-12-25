@@ -58,11 +58,11 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
 
   const validateMolarity = (raw: string): string | null => {
     if (!raw.trim()) {
-      return 'Error: Enter your calculated molarity (0.001 to 2.000 mol/L).';
+      return 'Enter your calculated molarity (0.001 to 2.000 mol/L).';
     }
     const val = parseFloat(raw);
     if (!Number.isFinite(val) || val < 0.001 || val > 2.0) {
-      return 'Error: Enter a molarity value between 0.001 and 2.000 mol/L.';
+      return 'Enter a molarity between 0.001 and 2.000 mol/L.';
     }
     return null;
   };
@@ -109,7 +109,7 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
       className="w-[calc(100vw-2rem)] max-w-xl"
     >
       <div
-        className="w-full bg-[#f5f2e9] border-[2.5px] border-neutral-900 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+        className="w-full bg-[#f5f2e9] border-[2.5px] border-neutral-900 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
         style={{
           boxShadow: '0 24px 48px -12px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.15)',
         }}
@@ -117,7 +117,7 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
           {/* Top Title Bar */}
           <div className="bg-[#141416] px-4 py-3 flex items-center justify-between border-b border-neutral-800 text-neutral-200">
             <div className="flex items-center gap-2">
-              <FlaskConical className="w-4 h-4 text-amber-400" />
+              <FlaskConical className="w-4 h-4 text-amber-400" strokeWidth={2} absoluteStrokeWidth />
               <h2 id="unknown-sample-modal-title" className="font-mono text-xs font-bold uppercase tracking-wider text-amber-400">
                 PRACTICAL EXAM // UNKNOWN ACID QUANTITATION
               </h2>
@@ -126,13 +126,13 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
               type="button"
               onClick={onClose}
               className="p-1 hover:bg-neutral-800 rounded text-neutral-400 hover:text-white transition-colors"
-              aria-label="Close modal"
+              aria-label="Close unknown acid quantitation modal"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" strokeWidth={2} absoluteStrokeWidth />
             </button>
           </div>
 
-          <div className="p-5 overflow-y-auto space-y-5 text-neutral-900 font-sans">
+          <div className="p-5 overflow-y-auto overscroll-contain space-y-5 text-neutral-900 font-sans">
             {/* 1. Sample Selection Tabs: Sample A / Sample B / Sample C */}
             <div>
               <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-neutral-600 mb-2 flex items-center justify-between">
@@ -210,7 +210,7 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
                   className="flex items-center gap-1.5 text-[11px] text-orange-700 font-semibold hover:underline"
                 >
                   <Calculator className="w-3.5 h-3.5" />
-                  <span>{showFormulaHelp ? 'Hide Stoichiometric Formula' : 'View Titration Formula & Method'}</span>
+                  <span>{showFormulaHelp ? 'Hide stoichiometric formula' : 'View titration formula & method'}</span>
                 </button>
 
                 {showFormulaHelp && (
@@ -277,11 +277,11 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
                           }
                         }}
                         placeholder="e.g. 0.0840"
-                        className={`lab-input w-full px-3 py-2 bg-white border-2 border-neutral-900 rounded-lg font-mono text-sm font-bold text-neutral-950 focus:outline-none focus:ring-2 focus:ring-amber-500 ${
+                        className={`lab-input w-full ps-3 pe-20 py-2 bg-white border-2 border-neutral-900 rounded-lg font-mono text-sm font-bold text-neutral-950 focus:outline-none focus:ring-2 focus:ring-amber-500 ${
                           molarityError ? 'user-invalid-fallback' : ''
                         }`}
                       />
-                      <span className="absolute right-3 top-2.5 text-xs font-mono font-bold text-neutral-500">
+                      <span className="absolute end-3 top-2.5 text-xs font-mono font-bold text-neutral-500">
                         mol/L (M)
                       </span>
                     </div>
@@ -293,7 +293,7 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
                       className="px-3 py-2 rounded-lg border border-neutral-400 bg-[#eae5d8] text-xs font-mono font-bold hover:bg-[#dfd9ca] disabled:opacity-40 transition-colors"
                       title="Calculate directly from current physical titre"
                     >
-                      Fill from Titre
+                      Fill from titre
                     </button>
                   </div>
                   <div
@@ -318,7 +318,7 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
                     className="flex-1 py-2.5 px-4 bg-neutral-950 hover:bg-neutral-800 text-white rounded-lg font-mono font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-all hover:scale-[1.01]"
                   >
                     <Award className="w-4 h-4 text-amber-400" />
-                    <span>Submit & Audit Accuracy</span>
+                    <span>Submit & audit accuracy</span>
                   </button>
 
                   <button
@@ -328,9 +328,9 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
                       onClose();
                     }}
                     className="py-2.5 px-3 bg-[#ede7d8] hover:bg-[#dfd9ca] text-neutral-800 rounded-lg font-mono text-xs border border-[#cdc7b5] transition-colors"
-                    title="Load this sample onto the benchtop to start titrating"
+                    title="Load this sample into the flask to start titrating"
                   >
-                    Load into Flask
+                    Load into flask
                   </button>
                 </div>
               </form>
@@ -339,7 +339,7 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
               <motion.div
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
-                className="p-4 rounded-xl border-2 border-neutral-900 bg-[#ede7d8] space-y-4 shadow-inner"
+                className="p-4 rounded-2xl border-2 border-neutral-900 bg-[#ede7d8] space-y-4 shadow-inner"
               >
                 {/* Grade Badge Header */}
                 <div className="flex items-center justify-between border-b border-[#cdc7b5] pb-3">
@@ -358,7 +358,7 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="text-right font-mono text-xs">
+                  <div className="text-end font-mono text-xs">
                     <div className="text-[10px] text-neutral-500 uppercase">RELATIVE ERROR</div>
                     <div
                       className={`text-sm font-extrabold ${
@@ -410,7 +410,7 @@ export const UnknownSampleModal: React.FC<UnknownSampleModalProps> = ({
                     className="flex-1 py-2 px-3 bg-neutral-950 hover:bg-neutral-800 text-white rounded-lg font-mono text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Try Another Titration</span>
+                    <span>Try another titration</span>
                   </button>
                   <button
                     type="button"
