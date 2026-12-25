@@ -132,9 +132,9 @@ export const BINARY_MIXTURES: Record<BinaryMixtureId, BinaryMixtureProfile> = {
       refractiveIndex20: 1.3330,
       antoine: { A: 8.07131, B: 1730.63, C: 233.426 },
     },
-    // Tuned 2-suffix Margules parameters reproducing min-boiling azeotrope near x1 = 0.894, T = 78.15 °C
-    margulesA12: 1.67,
-    margulesA21: 0.95,
+    // Calibrated 3-suffix Margules parameters reproducing min-boiling azeotrope at x1 = 0.8940, T = 78.150 °C
+    margulesA12: 1.4634,
+    margulesA21: 0.9369,
     hasAzeotrope: true,
     azeotropeMoleFrac: 0.894,
     azeotropeTempC: 78.15,
@@ -456,6 +456,10 @@ export function createInitialDistillationState(
     MIN_REFLUX_RATIO,
     Math.min(MAX_REFLUX_RATIO, Number.isFinite(refluxRatio) ? refluxRatio : DEFAULT_REFLUX_RATIO)
   );
+  const initMolarVol = computeMixtureMolarVolume(mixtureId, initialVolatileMoleFrac);
+  const initTotalMoles = initialChargeMl / initMolarVol;
+  const potVolatileMoles = initTotalMoles * initialVolatileMoleFrac;
+  const potLessVolatileMoles = initTotalMoles * (1 - initialVolatileMoleFrac);
 
   return {
     mixtureId,
@@ -469,6 +473,8 @@ export function createInitialDistillationState(
     initialVolatileMoleFrac,
     potVolumeMl: initialChargeMl,
     potVolatileMoleFrac: initialVolatileMoleFrac,
+    potVolatileMoles,
+    potLessVolatileMoles,
     potTempC: AMBIENT_TEMP_C,
     headTempC: AMBIENT_TEMP_C,
     vaporFrontProgress: 0,
@@ -636,7 +642,22 @@ export function advanceDistillationPhysics(
 
   const dV = Math.min(Math.max(0, prev.potVolumeMl - 6.0), flowRate * dt);
 
-  let nextPotVol = prev.potVolumeMl - dV;
+  const mix = BINARY_MIXTURES[prev.mixtureId];
+  const vm1 = mix.volatile.molarMass / mix.volatile.densityGPerMl;
+  const vm2 = mix.lessVolatile.molarMass / mix.lessVolatile.densityGPerMl;
+
+  // Recover exact pot component moles (falling back to potVolumeMl/potVolatileMoleFrac if overridden externally)
+  const fallbackTotalMoles =
+    prev.potVolumeMl / computeMixtureMolarVolume(prev.mixtureId, prev.potVolatileMoleFrac);
+  let nextPotN1 = prev.potVolatileMoles ?? fallbackTotalMoles * prev.potVolatileMoleFrac;
+  let nextPotN2 = prev.potLessVolatileMoles ?? fallbackTotalMoles * (1 - prev.potVolatileMoleFrac);
+  const impliedPotVol = nextPotN1 * vm1 + nextPotN2 * vm2;
+  if (Math.abs(impliedPotVol - prev.potVolumeMl) > 1e-4) {
+    nextPotN1 = fallbackTotalMoles * prev.potVolatileMoleFrac;
+    nextPotN2 = fallbackTotalMoles * (1 - prev.potVolatileMoleFrac);
+  }
+
+  let nextPotVol = prev.potVolumeMl;
   let nextPotX = prev.potVolatileMoleFrac;
   let nextTotalDistilled = prev.totalDistilledMl;
   let nextVaporLoss = prev.uncondensedVaporLossMl;
@@ -647,43 +668,59 @@ export function advanceDistillationPhysics(
   };
 
   if (dV > 0.00001) {
-    // Mole-weighted Rayleigh differential update: N * dx = -(y - x) * dN using component molar volumes (M_i / rho_i)
-    const potMolarVol = computeMixtureMolarVolume(prev.mixtureId, prev.potVolatileMoleFrac);
-    const overheadMolarVol = computeMixtureMolarVolume(prev.mixtureId, vle.overheadY1);
-    const potMoles = Math.max(1e-4, prev.potVolumeMl / potMolarVol);
-    const dN = Math.min(potMoles * 0.5, dV / overheadMolarVol);
-    const dx = ((vle.overheadY1 - prev.potVolatileMoleFrac) * dN) / potMoles;
-    nextPotX = Math.max(0.001, Math.min(0.999, prev.potVolatileMoleFrac - dx));
+    // Exact component-mole Rayleigh balance: subtract dN1 = y1*dN, dN2 = (1-y1)*dN from pot moles
+    const y1 = Math.max(0, Math.min(1, vle.overheadY1));
+    const overheadMolarVol = Math.max(1e-6, y1 * vm1 + (1 - y1) * vm2);
+    const rawDn = dV / overheadMolarVol;
+    let dN1 = Math.min(nextPotN1, rawDn * y1);
+    let dN2 = Math.min(nextPotN2, rawDn * (1 - y1));
+    const actualDn = dN1 + dN2;
+    const actualDv = dN1 * vm1 + dN2 * vm2;
+    const actualY1 = actualDn > 1e-12 ? dN1 / actualDn : y1;
+
+    nextPotN1 = Math.max(0, nextPotN1 - dN1);
+    nextPotN2 = Math.max(0, nextPotN2 - dN2);
+    const nextPotTotalN = nextPotN1 + nextPotN2;
+    nextPotX = nextPotTotalN > 1e-12 ? nextPotN1 / nextPotTotalN : 0;
+    nextPotVol = Math.max(0, nextPotN1 * vm1 + nextPotN2 * vm2);
 
     if (prev.isCondenserWaterOn) {
-      // Condensed liquid enters the currently selected cow-adapter receiver flask (mole-weighted cut averaging)
+      // Condensed liquid enters the currently selected cow-adapter receiver flask with exact mole accounting
       const cut: ReceiverCutId = prev.activeReceiver;
       const curCut = nextReceivers[cut];
-      const curCutMoles =
+      const curCutFallbackN =
         curCut.volumeMl > 0
           ? curCut.volumeMl / computeMixtureMolarVolume(prev.mixtureId, curCut.volatileMoleFrac)
           : 0;
-      const totalCutMoles = Math.max(1e-9, curCutMoles + dN);
-      const newVol = curCut.volumeMl + dV;
-      const newCutX = (curCut.volatileMoleFrac * curCutMoles + vle.overheadY1 * dN) / totalCutMoles;
-      const newCutTemp = (curCut.avgHeadTempC * curCutMoles + nextHeadTemp * dN) / totalCutMoles;
+      const curCutN1 = curCut.volatileMoles ?? curCutFallbackN * curCut.volatileMoleFrac;
+      const curCutN2 = curCut.lessVolatileMoles ?? curCutFallbackN * (1 - curCut.volatileMoleFrac);
+      const newCutN1 = curCutN1 + dN1;
+      const newCutN2 = curCutN2 + dN2;
+      const totalCutMoles = Math.max(1e-12, newCutN1 + newCutN2);
+      const newVol = newCutN1 * vm1 + newCutN2 * vm2;
+      const newCutX = newCutN1 / totalCutMoles;
+      const newCutTemp =
+        (curCut.avgHeadTempC * (curCutN1 + curCutN2) + nextHeadTemp * actualDn) / totalCutMoles;
       nextReceivers[cut] = {
         ...curCut,
         volumeMl: newVol,
         volatileMoleFrac: newCutX,
+        volatileMoles: newCutN1,
+        lessVolatileMoles: newCutN2,
         refractiveIndex: computeRefractiveIndex(prev.mixtureId, newCutX),
         avgHeadTempC: newCutTemp,
       };
-      nextTotalDistilled += dV;
+      nextTotalDistilled += actualDv;
     } else {
       // Uncondensed vapor escapes through vacuum vent if cooling water is OFF
-      nextVaporLoss += dV;
+      nextVaporLoss += actualDv;
       if (Math.floor(nextVaporLoss * 2) > Math.floor(prev.uncondensedVaporLossMl * 2)) {
         nextIntegrity = Math.max(30, nextIntegrity - 3);
         nextNote =
           'ALERT: Condenser water is OFF! Uncondensed vapor escaping—open cooling valve immediately.';
       }
     }
+    void actualY1;
   }
 
   const nextRefIndex = computeRefractiveIndex(prev.mixtureId, vle.overheadY1);
@@ -716,6 +753,8 @@ export function advanceDistillationPhysics(
     ...prev,
     potVolumeMl: nextPotVol,
     potVolatileMoleFrac: nextPotX,
+    potVolatileMoles: nextPotN1,
+    potLessVolatileMoles: nextPotN2,
     potTempC: nextPotTemp,
     headTempC: nextHeadTemp,
     vaporFrontProgress: nextVaporFront,

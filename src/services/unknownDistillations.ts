@@ -77,13 +77,22 @@ export function evaluateUnknownDistillation(
   const heart = state.receivers.heart;
   const heartPurityPct = heart.volumeMl > 0.1 ? heart.volatileMoleFrac * 100 : 0;
 
-  // Evaluate heart-cut collection discipline & separation purity (25 pts max)
+  // Evaluate heart-cut collection discipline & separation purity (25 pts max),
+  // scaled against the physical azeotropic ceiling when applicable (e.g., 89.4 mol% for EtOH-H2O)
+  const purityCeilingPct =
+    trueMixture.hasAzeotrope && trueMixture.azeotropeMoleFrac
+      ? trueMixture.azeotropeMoleFrac * 100
+      : 100;
+  const tier1PurityPct = purityCeilingPct * 0.88;
+  const tier2PurityPct = purityCeilingPct * 0.78;
+  const tier3PurityPct = purityCeilingPct * 0.65;
+
   let separationPoints = 0;
-  if (heart.volumeMl >= 6.0 && heartPurityPct >= 88) {
+  if (heart.volumeMl >= 6.0 && heartPurityPct >= tier1PurityPct) {
     separationPoints = 25;
-  } else if (heart.volumeMl >= 4.0 && heartPurityPct >= 78) {
+  } else if (heart.volumeMl >= 4.0 && heartPurityPct >= tier2PurityPct) {
     separationPoints = 18;
-  } else if (heart.volumeMl >= 2.0 && heartPurityPct >= 65) {
+  } else if (heart.volumeMl >= 2.0 && heartPurityPct >= tier3PurityPct) {
     separationPoints = 10;
   }
 

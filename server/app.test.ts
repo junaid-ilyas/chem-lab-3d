@@ -303,6 +303,33 @@ describe('Express API integration (MemoryLabStore)', () => {
 
     assert.equal(evaluation.grade, 'A');
     assert.equal(evaluation.score, 99);
+
+    // All 5 titration analytes return 200 with analyte-accurate stoichiometry
+    const multiAnalytes = [
+      { acidType: 'hydrochloric_acid', veq: 25.0, ph: 7.0, indicator: 'phenolphthalein', pattern: /HCl/ },
+      { acidType: 'acetic_acid', veq: 25.0, ph: 8.64, indicator: 'phenolphthalein', pattern: /CH3COOH/ },
+      { acidType: 'diprotic', veq: 50.0, ph: 7.15, indicator: 'phenolphthalein', pattern: /H2SO4.*2 NaOH/ },
+      { acidType: 'triprotic', veq: 75.0, ph: 11.9, indicator: 'phenolphthalein', pattern: /H3PO4.*3 NaOH/ },
+      { acidType: 'redox_oxalate', veq: 10.0, ph: 1.15, indicator: 'kmno4', pattern: /2 MnO4-.*5 C2O4\^2-/ },
+    ] as const;
+
+    for (const item of multiAnalytes) {
+      const res = await fetch(`${baseUrl}/api/ai/evaluate-titration`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          acidType: item.acidType,
+          theoreticalVeq: item.veq,
+          dispensedVolume: item.veq,
+          finalPh: item.ph,
+          indicatorUsed: item.indicator,
+        }),
+      });
+      assert.equal(res.status, 200, `Expected 200 for acidType=${item.acidType}`);
+      const body = (await res.json()) as { score: number; stoichiometry: string };
+      assert.equal(body.score, 100);
+      assert.match(body.stoichiometry, item.pattern);
+    }
     assert.match(evaluation.indicatorMechanism, /Bromothymol Blue/i);
     assert.match(evaluation.stoichiometry, /HCl/i);
     assert.ok(evaluation.summary.length > 0);

@@ -4,6 +4,7 @@ import {
   TitrationEvaluationResponse,
   TitrationEvaluationResponseSchema,
   buildFallbackTitrationEvaluation,
+  resolveAcidCategory,
   resolveIndicatorName,
 } from '../models/titrationEvaluation';
 
@@ -26,8 +27,17 @@ function buildTitrationPrompt(input: EvaluateTitrationRequest): string {
   const volumeError = Math.abs(input.dispensedVolume - input.theoreticalVeq);
   const percentError = ((volumeError / input.theoreticalVeq) * 100).toFixed(2);
   const indicatorName = resolveIndicatorName(input.indicatorUsed);
+  const acidCategory = resolveAcidCategory(input);
+  const titrationKind =
+    acidCategory === 'redox_oxalate'
+      ? 'Redox Titration (KMnO4 / H2C2O4)'
+      : acidCategory === 'diprotic'
+      ? 'Diprotic Acid-Base Titration (H2SO4 + 2 NaOH)'
+      : acidCategory === 'triprotic'
+      ? 'Polyprotic Acid-Base Titration (H3PO4 + 3 NaOH)'
+      : 'Acid-Base Titration';
 
-  return `You are a Senior Chemistry Laboratory Instructor evaluating an undergraduate student's 3D Virtual Acid-Base Titration experiment.
+  return `You are a Senior Chemistry Laboratory Instructor evaluating an undergraduate student's 3D Virtual ${titrationKind} experiment.
 
 Experiment Details:
 - Title: ${input.experimentName}

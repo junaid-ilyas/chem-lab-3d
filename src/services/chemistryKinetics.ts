@@ -320,8 +320,8 @@ export const ACID_PROFILES: Record<AcidType, AcidProfile> = {
     type: 'diprotic',
     pKa: 1.92,
     pKaValues: [1.92],
-    initialPh: 1.07,
-    equivalencePh: 7.01,
+    initialPh: 1.03,
+    equivalencePh: 7.15,
     description: 'Diprotic acid (Ka1 strong, Ka2 = 1.2 × 10⁻²). Total neutralization requires 2× titrant (V_eq = 50.00 mL for 25 mL 0.100 M H₂SO₄ vs 0.100 M NaOH).',
   },
   triprotic: {
@@ -333,8 +333,8 @@ export const ACID_PROFILES: Record<AcidType, AcidProfile> = {
     type: 'triprotic',
     pKa: 2.15,
     pKaValues: [2.15, 7.20, 12.35],
-    initialPh: 1.62,
-    equivalencePh: 4.68,
+    initialPh: 1.64,
+    equivalencePh: 4.55,
     description: 'Triprotic weak acid (pKa1 = 2.15, pKa2 = 7.20, pKa3 = 12.35). Exhibits three stepped equivalence points at 1× (25 mL), 2× (50 mL), and 3× (75 mL).',
   },
   redox_oxalate: {

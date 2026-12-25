@@ -1074,9 +1074,10 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       electrodeGroup.visible = hasElectrode;
       meterGroup.visible = hasMeter;
 
-      // Dynamic Burette Liquid Height
-      const dispensed = state.dispensedVolume;
-      const fractionRemaining = Math.max(0, 1 - dispensed / 50.0);
+      // Dynamic Burette Liquid Height (tracks 0–50 mL column independently of cumulative refills)
+      const columnDispensed =
+        state.columnDispensedMl ?? Math.min(50.0, state.dispensedVolume);
+      const fractionRemaining = Math.max(0, 1 - columnDispensed / 50.0);
       const currentLiquidHeight = buretteLength * fractionRemaining;
       buretteLiquidMesh.scale.set(1, fractionRemaining, 1);
       const liquidCenterY = 2.45 + (buretteLength * fractionRemaining) / 2;
@@ -1103,8 +1104,8 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
         delta
       );
 
-      // Dynamic Flask Liquid Volume & Surface Height (Rises visibly as volume is dispensed)
-      const targetFluidH = 0.38 + (state.dispensedVolume / 50.0) * 0.38;
+      // Dynamic Flask Liquid Volume & Surface Height (Rises visibly up to 100 mL total dispensed)
+      const targetFluidH = Math.min(0.84, 0.38 + (state.dispensedVolume / 50.0) * 0.38);
       if (Math.abs(currentFluidH - targetFluidH) > 0.002) {
         currentFluidH = targetFluidH;
         updateFlaskFluidGeometry(currentFluidH);
@@ -1126,7 +1127,14 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
         state.baseConcentration,
         state.acidType
       );
-      const colorProfile = getIndicatorColor(state.indicator, ph, false);
+      const redoxContext =
+        state.acidType === 'redox_oxalate'
+          ? {
+              dispensedVolume: state.dispensedVolume,
+              equivalenceVolume: equivalenceVolumeRef.current,
+            }
+          : undefined;
+      const colorProfile = getIndicatorColor(state.indicator, ph, false, redoxContext);
       flaskFluidMat.color.setHex(colorProfile.threeColor);
       flaskFluidMat.opacity = colorProfile.opacity;
       topSurfaceMat.color.setHex(colorProfile.threeColor);
@@ -1145,7 +1153,10 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
         (state.indicator === 'phenolphthalein' && ph < 8.2) ||
         (state.indicator === 'bromothymol_blue' && ph < 7.6) ||
         (state.indicator === 'starch' && ph < 7.0) ||
-        (state.indicator === 'kmno4' && state.dispensedVolume <= 0) ||
+        (state.indicator === 'kmno4' &&
+          (state.acidType === 'redox_oxalate'
+            ? state.dispensedVolume < equivalenceVolumeRef.current
+            : state.dispensedVolume <= 0)) ||
         (state.indicator === 'methyl_orange' && ph < 4.4)
       );
 

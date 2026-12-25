@@ -16,6 +16,7 @@ import { useSaltAnalysisLab } from '../experiments/salt/useSaltAnalysisLab';
 import { useTitrationLab } from '../experiments/titration/useTitrationLab';
 import { apiClient, LabRunPayload } from '../services/apiClient';
 import { audioEngine } from '../services/audioEngine';
+import { ACID_PROFILES } from '../services/chemistryKinetics';
 import { createDemoCredentials } from '../services/runArchiveHelpers';
 import { ExperimentType } from '../types/lab';
 
@@ -166,9 +167,11 @@ const TitrationRouteShell: React.FC<RouteShellProps> = ({
   const lab = useTitrationLab();
   const isUnknownExam = lab.labMode === 'unknown_challenge';
   const ts = lab.titrationState;
+  const acidProfile = ACID_PROFILES[ts.acidType] || ACID_PROFILES.hydrochloric_acid;
+  const titrantLabel = ts.acidType === 'redox_oxalate' ? 'KMnO4' : 'NaOH';
   const copilotTelemetry = isUnknownExam
     ? `Dispensed ${ts.dispensedVolume.toFixed(2)} mL titrant; indicator ${ts.indicator}; live pH ${lab.currentPh.toFixed(2)}; flow ${ts.flowMode}; stirring ${ts.isStirring ? 'on' : 'off'}; integrity ${lab.integrityScore}/100.`
-    : `Analyte ${ts.acidType === 'acetic_acid' ? 'CH3COOH' : 'HCl'}; dispensed ${ts.dispensedVolume.toFixed(2)} mL NaOH; indicator ${ts.indicator}; live pH ${lab.currentPh.toFixed(2)}; flow ${ts.flowMode}; integrity ${lab.integrityScore}/100.`;
+    : `Analyte ${acidProfile.formula} (${acidProfile.name}); dispensed ${ts.dispensedVolume.toFixed(2)} mL ${titrantLabel}; indicator ${ts.indicator}; live pH ${lab.currentPh.toFixed(2)}; flow ${ts.flowMode}; integrity ${lab.integrityScore}/100.`;
 
   const buildSnapshot = (): LabRunPayload => {
     const s = lab.titrationState;
@@ -179,11 +182,11 @@ const TitrationRouteShell: React.FC<RouteShellProps> = ({
 
     return {
       experiment: 'titration',
-      title: `${s.acidType === 'acetic_acid' ? 'CH3COOH' : 'HCl'} (${s.indicator})`,
+      title: `${acidProfile.formula} (${s.indicator})`,
       mode: lab.labMode === 'unknown_challenge' ? 'unknown_challenge' : 'guided',
       score: estimatedScore,
       integrityScore: lab.integrityScore,
-      summary: `Dispensed ${s.dispensedVolume.toFixed(2)} mL NaOH; live simulated pH ${lab.currentPh.toFixed(2)} (target equivalence ${eqVol.toFixed(2)} mL).`,
+      summary: `Dispensed ${s.dispensedVolume.toFixed(2)} mL ${titrantLabel}; live simulated pH ${lab.currentPh.toFixed(2)} (target equivalence ${eqVol.toFixed(2)} mL).`,
       payload: {
         acidType: s.acidType,
         dispensedVolume: s.dispensedVolume,

@@ -1,7 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, AlertTriangle, Sparkles, BookOpen, ShieldCheck, Download } from 'lucide-react';
 import { AIReportData, TitrationState } from '../types/lab';
-import { calculateTitrationPh, getIndicatorColor, INDICATOR_PROFILES } from '../services/chemistryKinetics';
+import {
+  ACID_PROFILES,
+  calculateEquivalenceVolume,
+  calculateTitrationPh,
+  getIndicatorColor,
+  INDICATOR_PROFILES,
+} from '../services/chemistryKinetics';
 import { ModalDialog } from './ModalDialog';
 
 interface EvaluationDossierModalProps {
@@ -36,13 +42,20 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
       titrationState.acidType
     );
 
-    const isWeak = titrationState.acidType === 'acetic_acid';
+    const acidProfile = ACID_PROFILES[titrationState.acidType] || ACID_PROFILES.hydrochloric_acid;
+    const isRedox = titrationState.acidType === 'redox_oxalate';
+    const isWeak = titrationState.acidType === 'acetic_acid' || titrationState.acidType === 'weak';
+    const titrantFormula = isRedox ? 'KMnO4' : 'NaOH';
     const activeIndProfile = INDICATOR_PROFILES[titrationState.indicator] || INDICATOR_PROFILES.phenolphthalein;
-    const indColor = getIndicatorColor(titrationState.indicator, currentPh);
     const indSuitability = activeIndProfile.suitability[titrationState.acidType];
 
     const theoreticalVeq = Number(
-      ((titrationState.acidVolume * titrationState.acidConcentration) / titrationState.baseConcentration).toFixed(2)
+      calculateEquivalenceVolume(
+        titrationState.acidVolume,
+        titrationState.acidConcentration,
+        titrationState.baseConcentration,
+        titrationState.acidType
+      ).toFixed(2)
     );
     const theoreticalEqPh = calculateTitrationPh(
       theoreticalVeq,
@@ -51,34 +64,54 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
       titrationState.baseConcentration,
       titrationState.acidType
     );
+    const indColor = getIndicatorColor(
+      titrationState.indicator,
+      currentPh,
+      false,
+      isRedox
+        ? { dispensedVolume: titrationState.dispensedVolume, equivalenceVolume: theoreticalVeq }
+        : undefined
+    );
+
+    const experimentTitle =
+      titrationState.labMode === 'unknown_challenge'
+        ? `Unknown Practical Examination (${titrationState.activeUnknownId?.toUpperCase() || 'UNKNOWN SAMPLE'})`
+        : isRedox
+        ? `Redox Titration (${acidProfile.formula} + ${titrantFormula})`
+        : `${acidProfile.name} Titration (${acidProfile.formula} + ${titrantFormula})`;
+
+    const fallbackStoichiometry =
+      titrationState.acidType === 'diprotic'
+        ? 'H2SO4 (aq) + 2 NaOH (aq) → Na2SO4 (aq) + 2 H2O (l) [Net: H+ + HSO4- + 2 OH- → SO4^2- + 2 H2O]'
+        : titrationState.acidType === 'triprotic'
+        ? 'H3PO4 (aq) + 3 NaOH (aq) → Na3PO4 (aq) + 3 H2O (l) [Stepwise: H3PO4 → H2PO4- (1×) → HPO4^2- (2×) → PO4^3- (3×)]'
+        : isRedox
+        ? '2 MnO4- (aq) + 5 C2O4^2- (aq) + 16 H+ (aq) → 2 Mn2+ (aq) + 10 CO2 (g) + 8 H2O (l) [2:5 stoichiometry]'
+        : isWeak
+        ? 'CH3COOH (aq) + NaOH (aq) → CH3COONa (aq) + H2O (l) [Net: CH3COOH + OH- → CH3COO- + H2O]'
+        : 'HCl (aq) + NaOH (aq) → NaCl (aq) + H2O (l) [Net: H+ + OH- → H2O]';
 
     fetch('/api/ai/evaluate-titration', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         acidType: titrationState.acidType,
-        experimentName: titrationState.labMode === 'unknown_challenge'
-          ? `Unknown Practical Examination (${titrationState.activeUnknownId?.toUpperCase() || 'UNKNOWN SAMPLE'})`
-          : isWeak
-          ? 'Weak Acid Titration (CH3COOH + NaOH)'
-          : 'Strong Acid Titration (HCl + NaOH)',
-        analyte: `${titrationState.acidVolume.toFixed(2)} mL of ${titrationState.acidConcentration.toFixed(3)} M ${
-          isWeak ? 'CH3COOH (Acetic Acid)' : 'HCl (Hydrochloric Acid)'
-        }`,
-        titrant: `${titrationState.baseConcentration.toFixed(3)} M NaOH`,
+        experimentName: experimentTitle,
+        analyte: `${titrationState.acidVolume.toFixed(2)} mL of ${titrationState.acidConcentration.toFixed(3)} M ${acidProfile.formula} (${acidProfile.name})`,
+        titrant: `${titrationState.baseConcentration.toFixed(3)} M ${titrantFormula}`,
         theoreticalVeq,
         theoreticalEqPh,
         dispensedVolume: titrationState.dispensedVolume,
         finalPh: currentPh,
         indicatorUsed: activeIndProfile.isRedoxOnly
-          ? `${activeIndProfile.name} (redox-only visual; not a pH indicator)`
+          ? `${activeIndProfile.name} (redox indicator)`
           : `${activeIndProfile.name} (pH ${activeIndProfile.phRange[0]} - ${activeIndProfile.phRange[1]})`,
         colorObserved: indColor.description,
         integrityScore,
         actionLog: [
-          `Acid system: ${isWeak ? 'CH3COOH (Weak Acid, Ka=1.75e-5)' : 'HCl (Strong Acid)'}`,
+          `Acid system: ${acidProfile.formula} (${acidProfile.name}, ${acidProfile.type})`,
           activeIndProfile.isRedoxOnly
-            ? `Indicator chosen: ${activeIndProfile.name} (redox-only visual; not a pH indicator)`
+            ? `Indicator chosen: ${activeIndProfile.name} (redox visual)`
             : `Indicator chosen: ${activeIndProfile.name} (Transition: pH ${activeIndProfile.phRange[0]} - ${activeIndProfile.phRange[1]})`,
           `Indicator suitability: ${indSuitability.status}`,
           `Flow mode: ${titrationState.flowMode}`,
@@ -118,13 +151,9 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
             score,
             summary:
               indSuitability.status === 'error'
-                ? `Incompatible indicator: ${activeIndProfile.name} is not an acid-base pH indicator. ${indSuitability.note}`
-                : isWeak
-                ? `Standardization of CH3COOH (weak acid) with NaOH: dispensed ${titrationState.dispensedVolume.toFixed(2)} mL vs ${theoreticalVeq.toFixed(2)} mL theoretical equivalence volume (modeled pH ${theoreticalEqPh.toFixed(2)}).`
-                : `Standardization of HCl with NaOH: dispensed ${titrationState.dispensedVolume.toFixed(2)} mL vs 25.00 mL theoretical equivalence volume.`,
-            stoichiometry: isWeak
-              ? 'CH3COOH (aq) + NaOH (aq) → CH3COONa (aq) + H2O (l) [Net: CH3COOH + OH- → CH3COO- + H2O]'
-              : 'HCl (aq) + NaOH (aq) → NaCl (aq) + H2O (l) [Net: H+ + OH- → H2O]',
+                ? `Incompatible indicator: ${activeIndProfile.name} is unsuitable for ${acidProfile.formula}. ${indSuitability.note}`
+                : `Standardization of ${acidProfile.formula} (${acidProfile.name}) with ${titrantFormula}: dispensed ${titrationState.dispensedVolume.toFixed(2)} mL vs ${theoreticalVeq.toFixed(2)} mL theoretical equivalence volume (modeled pH ${theoreticalEqPh.toFixed(2)}).`,
+            stoichiometry: fallbackStoichiometry,
             indicatorMechanism: activeIndProfile.isRedoxOnly
               ? `${activeIndProfile.name}: ${indSuitability.note} ${activeIndProfile.description}`
               : `${activeIndProfile.name} (pH ${activeIndProfile.phRange[0]} - ${activeIndProfile.phRange[1]}): ${indSuitability.note} ${activeIndProfile.description}`,

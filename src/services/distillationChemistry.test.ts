@@ -44,19 +44,19 @@ describe('distillationChemistry VLE, Antoine, Margules, and azeotrope physics', 
     const mid = computeActivityCoefficients(etohWater, 0.5);
     assert.ok(mid.gamma1 > 1 && mid.gamma2 > 1, 'EtOH-H2O exhibits positive deviation from Raoult law');
 
-    // Minimum-boiling azeotrope near x1 = 0.894, T ≈ 78.15 C (< pure ethanol 78.37 C)
+    // Minimum-boiling azeotrope cleanly at x1 = 0.894 +/- 0.003, T = 78.15 +/- 0.08 C (< pure ethanol 78.37 C)
     const azeo = solveSingleStageVle('ethanol_water', 0.894);
     assert.ok(
-      Math.abs(azeo.bubbleTempC - 78.15) < 0.25,
-      `Expected EtOH-H2O azeotrope near 78.15 C, got ${azeo.bubbleTempC.toFixed(3)} C`
+      Math.abs(azeo.bubbleTempC - 78.15) < 0.08,
+      `Expected EtOH-H2O azeotrope at 78.15 +/- 0.08 C, got ${azeo.bubbleTempC.toFixed(3)} C`
     );
     assert.ok(
       azeo.bubbleTempC < etohWater.volatile.bpC,
       'Azeotrope boiling point must be below pure ethanol boiling point'
     );
     assert.ok(
-      Math.abs(azeo.y1 - 0.894) < 0.02,
-      `At azeotrope y1 should equal x1 (~0.894), got ${azeo.y1.toFixed(4)}`
+      Math.abs(azeo.y1 - 0.894) < 0.003,
+      `At azeotrope y1 should equal x1 (0.894 +/- 0.003), got ${azeo.y1.toFixed(5)}`
     );
 
     // 5-stage fractional column enriches ethanol toward the azeotrope ceiling, never reaching pure 1.0 ethanol
@@ -177,8 +177,8 @@ describe('distillationChemistry VLE, Antoine, Margules, and azeotrope physics', 
     }
     const relativeMoleError = Math.abs(volatileMolesAfter - initVolatileMoles) / initVolatileMoles;
     assert.ok(
-      relativeMoleError < 0.03,
-      `Volatile moles should be conserved within 3% Euler tolerance (got ${(relativeMoleError * 100).toFixed(2)}%)`
+      relativeMoleError < 0.0005,
+      `Volatile moles should be conserved within 0.05% (got ${(relativeMoleError * 100).toFixed(6)}%)`
     );
 
     // Dry-boil safety interlock at <= 6.0 mL pot heel
@@ -242,5 +242,69 @@ describe('unknownDistillations blind display names and evaluation rubric', () =>
     // Out-of-bounds percentage rejected by Zod schema
     assert.throws(() => evaluateUnknownDistillation('unknown_d1', 'acetone_water', 0, goodState));
     assert.throws(() => evaluateUnknownDistillation('unknown_d1', 'acetone_water', 100, goodState));
+  });
+
+  it('allows DIST-X2 (ethanol_water azeotrope) to earn 100/100 via N=5 high-reflux heart-cutting while keeping simple distillation below full credit', () => {
+    const sample = UNKNOWN_DISTILLATIONS.unknown_d2;
+
+    // Simulate fractional N=5 high-reflux run (R=8.0) on DIST-X2
+    let fracState = createInitialDistillationState(
+      sample.trueMixtureId,
+      'fractional',
+      sample.trueInitialVolatileMoleFrac,
+      sample.initialChargeMl,
+      8.0
+    );
+    fracState = {
+      ...fracState,
+      hasBoilingChips: true,
+      isCondenserWaterOn: true,
+      heaterPowerPct: 80,
+      activeReceiver: 'forerun',
+    };
+
+    for (let i = 0; i < 1200; i++) {
+      if (fracState.totalDistilledMl >= 2.0 && fracState.totalDistilledMl < 10.0) {
+        fracState = { ...fracState, activeReceiver: 'heart' };
+      } else if (fracState.totalDistilledMl >= 10.0) {
+        fracState = { ...fracState, activeReceiver: 'tail' };
+        break;
+      }
+      fracState = advanceDistillationPhysics(fracState, 0.25);
+    }
+
+    const fracEval = evaluateUnknownDistillation('unknown_d2', 'ethanol_water', 35, fracState);
+    assert.equal(fracEval.separationPoints, 25);
+    assert.equal(fracEval.score, 100);
+    assert.equal(fracEval.grade, 'Distinction (Analytical Grade)');
+
+    // Simulate simple N=1 run on DIST-X2: should NOT earn full 25/25 separation points
+    let simpleState = createInitialDistillationState(
+      sample.trueMixtureId,
+      'simple',
+      sample.trueInitialVolatileMoleFrac,
+      sample.initialChargeMl
+    );
+    simpleState = {
+      ...simpleState,
+      hasBoilingChips: true,
+      isCondenserWaterOn: true,
+      heaterPowerPct: 80,
+      activeReceiver: 'forerun',
+    };
+    for (let i = 0; i < 1200; i++) {
+      if (simpleState.totalDistilledMl >= 2.0 && simpleState.totalDistilledMl < 10.0) {
+        simpleState = { ...simpleState, activeReceiver: 'heart' };
+      } else if (simpleState.totalDistilledMl >= 10.0) {
+        break;
+      }
+      simpleState = advanceDistillationPhysics(simpleState, 0.25);
+    }
+
+    const simpleEval = evaluateUnknownDistillation('unknown_d2', 'ethanol_water', 35, simpleState);
+    assert.ok(
+      simpleEval.separationPoints < 25,
+      `Simple distillation on DIST-X2 should not earn full 25 separation pts (got ${simpleEval.separationPoints})`
+    );
   });
 });

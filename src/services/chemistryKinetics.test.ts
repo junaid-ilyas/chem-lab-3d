@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  ACID_PROFILES,
   calculateEquivalenceVolume,
   calculateTitrationPh,
   generateTheoreticalCurve,
@@ -124,4 +125,28 @@ test('redox_oxalate titration has 2:5 stoichiometric equivalence (10.0 mL), acid
   assert.equal(beforeColor.hex, '#f5f2e9');
   assert.equal(endpointColor.hex, '#f5d0fe');
   assert.equal(overshootColor.hex, '#7e22ce');
+});
+
+test('ACID_PROFILES diprotic and triprotic initialPh and equivalencePh match Davies solver outputs', () => {
+  const diproticInitial = calculateTitrationPh(0, 25, 0.1, 0.1, 'diprotic');
+  const diproticEq = calculateTitrationPh(50, 25, 0.1, 0.1, 'diprotic');
+  assert.ok(
+    Math.abs(ACID_PROFILES.diprotic.initialPh - diproticInitial) < 0.02,
+    `Expected diprotic initialPh ~${diproticInitial.toFixed(2)}, got ${ACID_PROFILES.diprotic.initialPh}`
+  );
+  assert.ok(
+    Math.abs(ACID_PROFILES.diprotic.equivalencePh - diproticEq) < 0.02,
+    `Expected diprotic equivalencePh ~${diproticEq.toFixed(2)}, got ${ACID_PROFILES.diprotic.equivalencePh}`
+  );
+
+  const triproticInitial = calculateTitrationPh(0, 25, 0.1, 0.1, 'triprotic');
+  const triproticEq1 = calculateTitrationPh(25, 25, 0.1, 0.1, 'triprotic');
+  assert.ok(
+    Math.abs(ACID_PROFILES.triprotic.initialPh - triproticInitial) < 0.02,
+    `Expected triprotic initialPh ~${triproticInitial.toFixed(2)}, got ${ACID_PROFILES.triprotic.initialPh}`
+  );
+  assert.ok(
+    Math.abs(ACID_PROFILES.triprotic.equivalencePh - triproticEq1) < 0.02,
+    `Expected triprotic equivalencePh ~${triproticEq1.toFixed(2)}, got ${ACID_PROFILES.triprotic.equivalencePh}`
+  );
 });

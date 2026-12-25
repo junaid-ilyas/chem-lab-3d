@@ -7,10 +7,16 @@ import {
   LabMode,
   TitrationState,
 } from '../../types/lab';
-import { calculateTitrationPh } from '../../services/chemistryKinetics';
+import {
+  calculateEquivalenceVolume,
+  calculateTitrationPh,
+} from '../../services/chemistryKinetics';
 import { UNKNOWN_SAMPLES, UnknownSampleId } from '../../services/unknownSamples';
 import { audioEngine } from '../../services/audioEngine';
 import type { BuretteAnchor } from '../../components/ThreeLabCanvas';
+
+const BURETTE_CAPACITY_ML = 50.0;
+const MAX_TOTAL_DISPENSED_ML = 100.0;
 
 export function useTitrationLab() {
   const [labMode, setLabMode] = useState<LabMode>('guided');
@@ -39,8 +45,10 @@ export function useTitrationLab() {
     acidVolume: 25.0,
     acidConcentration: 0.1,
     baseConcentration: 0.1,
-    buretteInitialVolume: 50.0,
+    buretteInitialVolume: BURETTE_CAPACITY_ML,
     dispensedVolume: 0.0,
+    columnDispensedMl: 0.0,
+    buretteRefillCount: 0,
     flowMode: 'CLOSED',
     isStirring: true,
     stirrerSpeed: 350,
@@ -65,7 +73,12 @@ export function useTitrationLab() {
   );
 
   const currentEquivalenceVolume = Number(
-    ((titrationState.acidVolume * titrationState.acidConcentration) / titrationState.baseConcentration).toFixed(2)
+    calculateEquivalenceVolume(
+      titrationState.acidVolume,
+      titrationState.acidConcentration,
+      titrationState.baseConcentration,
+      titrationState.acidType
+    ).toFixed(2)
   );
 
   // Protocol Step 3 (DROPWISE ENDPOINT LEVELING) when approaching equivalence dropwise
@@ -174,14 +187,30 @@ export function useTitrationLab() {
 
     const timer = setInterval(() => {
       setTitrationState((prev) => {
-        if (prev.flowMode === 'CLOSED' || prev.dispensedVolume >= 50.0) {
-          return { ...prev, flowMode: 'CLOSED' };
+        const currentColumn = prev.columnDispensedMl ?? Math.min(BURETTE_CAPACITY_ML, prev.dispensedVolume);
+        if (
+          prev.flowMode === 'CLOSED' ||
+          currentColumn >= BURETTE_CAPACITY_ML ||
+          prev.dispensedVolume >= MAX_TOTAL_DISPENSED_ML
+        ) {
+          return { ...prev, flowMode: 'CLOSED', stopcockAngle: 0 };
         }
-        const nextDispensed = Math.min(50.0, Number((prev.dispensedVolume + increment).toFixed(3)));
+        const remainingInColumn = Math.max(0, BURETTE_CAPACITY_ML - currentColumn);
+        const remainingTotal = Math.max(0, MAX_TOTAL_DISPENSED_ML - prev.dispensedVolume);
+        const actualStep = Math.min(increment, remainingInColumn, remainingTotal);
+        if (actualStep <= 0) {
+          return { ...prev, flowMode: 'CLOSED', stopcockAngle: 0 };
+        }
+        const nextDispensed = Number((prev.dispensedVolume + actualStep).toFixed(3));
+        const nextColumn = Number((currentColumn + actualStep).toFixed(3));
         audioEngine.playDropPlink();
+        const hitColumnEmpty = nextColumn >= BURETTE_CAPACITY_ML || nextDispensed >= MAX_TOTAL_DISPENSED_ML;
         return {
           ...prev,
           dispensedVolume: nextDispensed,
+          columnDispensedMl: nextColumn,
+          flowMode: hitColumnEmpty ? 'CLOSED' : prev.flowMode,
+          stopcockAngle: hitColumnEmpty ? 0 : prev.stopcockAngle,
         };
       });
     }, intervalMs);
@@ -192,12 +221,21 @@ export function useTitrationLab() {
   const handleAddVolume = useCallback(
     (amount: number) => {
       setTitrationState((prev) => {
-        if (prev.dispensedVolume >= 50.0) return prev;
-        const nextDispensed = Math.min(50.0, Number((prev.dispensedVolume + amount).toFixed(3)));
+        const currentColumn = prev.columnDispensedMl ?? Math.min(BURETTE_CAPACITY_ML, prev.dispensedVolume);
+        if (currentColumn >= BURETTE_CAPACITY_ML || prev.dispensedVolume >= MAX_TOTAL_DISPENSED_ML) {
+          return prev;
+        }
+        const remainingInColumn = Math.max(0, BURETTE_CAPACITY_ML - currentColumn);
+        const remainingTotal = Math.max(0, MAX_TOTAL_DISPENSED_ML - prev.dispensedVolume);
+        const actualStep = Math.min(amount, remainingInColumn, remainingTotal);
+        if (actualStep <= 0) return prev;
+        const nextDispensed = Number((prev.dispensedVolume + actualStep).toFixed(3));
+        const nextColumn = Number((currentColumn + actualStep).toFixed(3));
         audioEngine.playDropPlink();
         return {
           ...prev,
           dispensedVolume: nextDispensed,
+          columnDispensedMl: nextColumn,
         };
       });
       if (currentStep === 1) {
@@ -239,7 +277,15 @@ export function useTitrationLab() {
   );
 
   const handleHangHalfDrop = useCallback(() => {
-    if (titrationState.hasHangingHalfDrop || titrationState.dispensedVolume >= 50.0) return;
+    const currentColumn =
+      titrationState.columnDispensedMl ?? Math.min(BURETTE_CAPACITY_ML, titrationState.dispensedVolume);
+    if (
+      titrationState.hasHangingHalfDrop ||
+      currentColumn >= BURETTE_CAPACITY_ML ||
+      titrationState.dispensedVolume >= MAX_TOTAL_DISPENSED_ML
+    ) {
+      return;
+    }
     audioEngine.playStopcockClick();
     setTitrationState((prev) => ({
       ...prev,
@@ -259,6 +305,7 @@ export function useTitrationLab() {
     }
   }, [
     titrationState.hasHangingHalfDrop,
+    titrationState.columnDispensedMl,
     titrationState.dispensedVolume,
     currentStep,
     labMode,
@@ -269,15 +316,39 @@ export function useTitrationLab() {
     if (!titrationState.hasHangingHalfDrop) return;
     audioEngine.playDropPlink();
     setTitrationState((prev) => {
-      const nextDispensed = Math.min(50.0, Number((prev.dispensedVolume + 0.025).toFixed(3)));
+      const currentColumn = prev.columnDispensedMl ?? Math.min(BURETTE_CAPACITY_ML, prev.dispensedVolume);
+      const remainingInColumn = Math.max(0, BURETTE_CAPACITY_ML - currentColumn);
+      const remainingTotal = Math.max(0, MAX_TOTAL_DISPENSED_ML - prev.dispensedVolume);
+      const actualStep = Math.min(0.025, remainingInColumn, remainingTotal);
+      const nextDispensed = Number((prev.dispensedVolume + actualStep).toFixed(3));
+      const nextColumn = Number((currentColumn + actualStep).toFixed(3));
       return {
         ...prev,
         dispensedVolume: nextDispensed,
+        columnDispensedMl: nextColumn,
         hasHangingHalfDrop: false,
         usedHalfDropTechnique: true,
       };
     });
   }, [titrationState.hasHangingHalfDrop]);
+
+  const handleRefillBurette = useCallback(() => {
+    setTitrationState((prev) => {
+      const currentColumn = prev.columnDispensedMl ?? Math.min(BURETTE_CAPACITY_ML, prev.dispensedVolume);
+      if (currentColumn <= 0 || prev.dispensedVolume >= MAX_TOTAL_DISPENSED_ML) {
+        return prev;
+      }
+      audioEngine.playGlassClink();
+      return {
+        ...prev,
+        columnDispensedMl: 0.0,
+        buretteRefillCount: (prev.buretteRefillCount ?? 0) + 1,
+        flowMode: 'CLOSED',
+        stopcockAngle: 0,
+        hasHangingHalfDrop: false,
+      };
+    });
+  }, []);
 
   const handleSelectAcid = useCallback(
     (type: AcidType) => {
@@ -289,6 +360,8 @@ export function useTitrationLab() {
         ...prev,
         acidType: type,
         dispensedVolume: 0.0,
+        columnDispensedMl: 0.0,
+        buretteRefillCount: 0,
         flowMode: 'CLOSED',
         stopcockAngle: 0,
         hasHangingHalfDrop: false,
@@ -325,6 +398,8 @@ export function useTitrationLab() {
           acidVolume: sample.sampleVolumeMl,
           acidConcentration: sample.trueConcentrationM,
           dispensedVolume: 0.0,
+          columnDispensedMl: 0.0,
+          buretteRefillCount: 0,
           flowMode: 'CLOSED',
           stopcockAngle: 0,
           hasHangingHalfDrop: false,
@@ -339,6 +414,8 @@ export function useTitrationLab() {
           acidVolume: 25.0,
           acidConcentration: 0.1,
           dispensedVolume: 0.0,
+          columnDispensedMl: 0.0,
+          buretteRefillCount: 0,
           flowMode: 'CLOSED',
           stopcockAngle: 0,
           hasHangingHalfDrop: false,
@@ -368,6 +445,8 @@ export function useTitrationLab() {
         acidVolume: sample.sampleVolumeMl,
         acidConcentration: sample.trueConcentrationM,
         dispensedVolume: 0.0,
+        columnDispensedMl: 0.0,
+        buretteRefillCount: 0,
         flowMode: 'CLOSED',
         stopcockAngle: 0,
         hasHangingHalfDrop: false,
@@ -387,6 +466,8 @@ export function useTitrationLab() {
     setTitrationState((prev) => ({
       ...prev,
       dispensedVolume: 0.0,
+      columnDispensedMl: 0.0,
+      buretteRefillCount: 0,
       flowMode: 'CLOSED',
       stopcockAngle: 0,
       hasHangingHalfDrop: false,
@@ -462,11 +543,16 @@ export function useTitrationLab() {
     titrationState,
     currentPh,
     currentEquivalenceVolume,
+    buretteRefillCount: titrationState.buretteRefillCount ?? 0,
+    columnDispensedMl:
+      titrationState.columnDispensedMl ??
+      Math.min(BURETTE_CAPACITY_ML, titrationState.dispensedVolume),
     titrationHistory,
     handleAddVolume,
     handleSetFlowMode,
     handleHangHalfDrop,
     handleTouchOffHalfDrop,
+    handleRefillBurette,
     handleSelectAcid,
     handleSetIndicator,
     handleToggleLabMode,

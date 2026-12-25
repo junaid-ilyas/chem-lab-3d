@@ -34,6 +34,7 @@ export const DistillationWorkspace: React.FC<DistillationWorkspaceProps> = ({
     setDistillationAnchor,
     handleDistillationSelectMixture,
     handleDistillationSelectMode,
+    handleDistillationRefluxRatio,
     handleDistillationHeaterPower,
     handleDistillationToggleWater,
     handleDistillationAddChips,
@@ -94,6 +95,7 @@ export const DistillationWorkspace: React.FC<DistillationWorkspaceProps> = ({
           activeUnknownCode={UNKNOWN_DISTILLATIONS[activeUnknownDistId].code}
           onSelectMixture={handleDistillationSelectMixture}
           onSelectApparatusMode={handleDistillationSelectMode}
+          onChangeRefluxRatio={handleDistillationRefluxRatio}
           onSelectReceiver={(cut) => {
             if (!isRigReady) return;
             handleDistillationSelectReceiver(cut);

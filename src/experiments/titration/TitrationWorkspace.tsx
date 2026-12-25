@@ -43,11 +43,14 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
     titrationState,
     currentPh,
     currentEquivalenceVolume,
+    buretteRefillCount,
+    columnDispensedMl,
     titrationHistory,
     handleAddVolume,
     handleSetFlowMode,
     handleHangHalfDrop,
     handleTouchOffHalfDrop,
+    handleRefillBurette,
     handleSelectAcid,
     handleSetIndicator,
     handleApplyUnknownSample,
@@ -155,8 +158,8 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
 
           {(!stagedIds || stagedIds.includes('burette')) && (
             <MeniscusZoomBox
-              currentVolume={50.0 - titrationState.dispensedVolume}
-              dispensedVolume={titrationState.dispensedVolume}
+              currentVolume={50.0 - columnDispensedMl}
+              dispensedVolume={columnDispensedMl}
               anchor={buretteAnchor}
               onEyeLevelChange={handleEyeLevelChange}
               dragContainerRef={canvasRef}
@@ -495,6 +498,20 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
+                disabled={!isRigReady || columnDispensedMl <= 0 || titrationState.dispensedVolume >= 100.0}
+                onClick={handleRefillBurette}
+                className={`px-3 py-2 text-xs font-mono font-bold rounded border transition-colors disabled:opacity-45 ${
+                  columnDispensedMl >= 45.0 && titrationState.dispensedVolume < 100.0
+                    ? 'bg-amber-500 hover:bg-amber-400 text-neutral-950 border-amber-600 shadow-sm'
+                    : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border-[#cdc7b5]'
+                }`}
+                title="Refill 50.0 mL burette column to 0.00 mL without clearing flask contents (required for H₂SO₄ > 50 mL or H₃PO₄ 75 mL)"
+              >
+                Refill burette{buretteRefillCount > 0 ? ` (×${buretteRefillCount})` : ''}
+              </button>
+
+              <button
+                type="button"
                 disabled={!isRigReady}
                 onClick={handleToggleStirrer}
                 className={`px-3 py-2 text-xs font-mono font-semibold rounded border transition-colors disabled:opacity-45 ${
@@ -538,11 +555,18 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
             </span>
           </div>
 
-          <div className="flex items-baseline gap-1">
-            <span className="text-[#ea580c] font-mono text-2xl sm:text-3xl font-bold tracking-wider tabular-nums">
-              {titrationState.dispensedVolume.toFixed(2)}
-            </span>
-            <span className="text-[#ea580c] font-mono text-xs sm:text-sm font-semibold">mL</span>
+          <div className="flex flex-col items-end">
+            <div className="flex items-baseline gap-1">
+              <span className="text-[#ea580c] font-mono text-2xl sm:text-3xl font-bold tracking-wider tabular-nums">
+                {titrationState.dispensedVolume.toFixed(2)}
+              </span>
+              <span className="text-[#ea580c] font-mono text-xs sm:text-sm font-semibold">mL</span>
+            </div>
+            {buretteRefillCount > 0 && (
+              <span className="text-[10px] font-mono text-neutral-400 tabular-nums leading-none">
+                COL {columnDispensedMl.toFixed(2)} mL · REFILL ×{buretteRefillCount}
+              </span>
+            )}
           </div>
         </div>
       </footer>

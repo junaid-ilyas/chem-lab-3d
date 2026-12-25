@@ -50,6 +50,8 @@ export interface ReceiverCutData {
   label: string;
   volumeMl: number;
   volatileMoleFrac: number;
+  volatileMoles?: number;
+  lessVolatileMoles?: number;
   refractiveIndex: number;
   avgHeadTempC: number;
 }
@@ -84,6 +86,8 @@ export interface DistillationState {
   initialVolatileMoleFrac: number;
   potVolumeMl: number;
   potVolatileMoleFrac: number;
+  potVolatileMoles?: number;
+  potLessVolatileMoles?: number;
   potTempC: number;
   headTempC: number;
   vaporFrontProgress: number; // 0 = in pot, 1 = reaching thermometer & condenser

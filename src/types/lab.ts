@@ -60,7 +60,9 @@ export interface TitrationState {
   acidConcentration: number; // M (0.100 M)
   baseConcentration: number; // M (0.100 M NaOH)
   buretteInitialVolume: number; // mL (50.0)
-  dispensedVolume: number; // mL dispensed so far
+  dispensedVolume: number; // cumulative mL dispensed into flask (0 to 100.0 mL across refills)
+  columnDispensedMl?: number; // current 50.0 mL burette column reading (0 to 50.0 mL)
+  buretteRefillCount?: number; // number of times the 50.0 mL burette has been refilled
   flowMode: FlowMode;
   isStirring: boolean;
   stirrerSpeed: number; // RPM
