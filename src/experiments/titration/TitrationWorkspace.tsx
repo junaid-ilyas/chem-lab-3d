@@ -29,6 +29,8 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
 }) => {
   const {
     labMode,
+    examDifficulty,
+    setExamDifficulty,
     activeUnknownId,
     setActiveUnknownId,
     isUnknownModalOpen,
@@ -45,6 +47,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
     currentEquivalenceVolume,
     buretteRefillCount,
     columnDispensedMl,
+    apparentReadingMl,
     titrationHistory,
     handleAddVolume,
     handleSetFlowMode,
@@ -148,6 +151,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
           <ThreeLabCanvas
             titrationState={titrationState}
             equivalenceVolume={effectiveEquivalenceVolume}
+            hideDigitalPh={labMode === 'unknown_challenge' && examDifficulty === 'strict_optical'}
             stagedIds={stagedIds}
             onBuretteAnchorUpdate={handleBuretteAnchorUpdate}
             onFlowModeChange={(mode) => {
@@ -178,6 +182,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
               indicatorType={titrationState.indicator}
               collapsible={true}
               isUnknownMode={labMode === 'unknown_challenge'}
+              hideDigitalPh={labMode === 'unknown_challenge' && examDifficulty === 'strict_optical'}
               unknownSampleName={UNKNOWN_SAMPLES[activeUnknownId].name}
               dragContainerRef={canvasRef}
               className="absolute top-4 end-4 sm:top-5 sm:end-6 md:end-8 w-72 sm:w-80"
@@ -284,6 +289,37 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
                 <Calculator className="w-3.5 h-3.5 shrink-0" strokeWidth={2} absoluteStrokeWidth />
                 <span>Calculate & submit molarity</span>
               </button>
+
+              <div className="pt-2 border-t border-[#ded8c7] space-y-1.5">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-neutral-600 font-bold">
+                  Exam Difficulty
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setExamDifficulty('standard')}
+                    className={`px-2 py-1.5 rounded text-[10px] font-mono font-bold border transition-colors ${
+                      examDifficulty === 'standard'
+                        ? 'bg-[#141416] text-white border-[#141416]'
+                        : 'bg-[#ede7d8] text-neutral-700 border-[#cdc7b5] hover:bg-[#ded8c7]'
+                    }`}
+                  >
+                    Standard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExamDifficulty('strict_optical')}
+                    className={`px-2 py-1.5 rounded text-[10px] font-mono font-bold border transition-colors ${
+                      examDifficulty === 'strict_optical'
+                        ? 'bg-amber-700 text-white border-amber-800'
+                        : 'bg-[#ede7d8] text-neutral-700 border-[#cdc7b5] hover:bg-[#ded8c7]'
+                    }`}
+                    title="Hide digital pH readout to prevent V=0 initial-pH shortcuts"
+                  >
+                    Strict Optical
+                  </button>
+                </div>
+              </div>
             </div>
           ) : (
             <div className="bg-[#f5f2e9] technical-border rounded-md p-3 space-y-2">
@@ -550,18 +586,36 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
         <div className="h-14 sm:h-16 bg-[#141416] technical-border-dark rounded-md px-4 sm:px-6 flex items-center justify-center gap-5 sm:gap-8 shadow-inner shrink-0">
           <div className="flex items-baseline gap-2.5 sm:gap-3">
             <span className="text-neutral-400 font-mono text-xs sm:text-sm uppercase">pH</span>
-            <span className="text-white font-mono text-2xl sm:text-3xl font-bold tracking-wider tabular-nums">
-              {currentPh.toFixed(2)}
-            </span>
+            {labMode === 'unknown_challenge' && examDifficulty === 'strict_optical' ? (
+              <span
+                className="text-amber-400 font-mono text-sm sm:text-base font-bold tracking-wider uppercase"
+                title="Hidden in Strict Optical exam mode — rely on indicator transition"
+              >
+                MASKED
+              </span>
+            ) : (
+              <span className="text-white font-mono text-2xl sm:text-3xl font-bold tracking-wider tabular-nums">
+                {currentPh.toFixed(2)}
+              </span>
+            )}
           </div>
 
           <div className="flex flex-col items-end">
             <div className="flex items-baseline gap-1">
               <span className="text-[#ea580c] font-mono text-2xl sm:text-3xl font-bold tracking-wider tabular-nums">
-                {titrationState.dispensedVolume.toFixed(2)}
+                {(labMode === 'unknown_challenge'
+                  ? apparentReadingMl
+                  : titrationState.dispensedVolume
+                ).toFixed(2)}
               </span>
               <span className="text-[#ea580c] font-mono text-xs sm:text-sm font-semibold">mL</span>
             </div>
+            {labMode === 'unknown_challenge' &&
+              !titrationState.isEyeLevelAligned && (
+                <span className="text-[10px] font-mono text-amber-400 tabular-nums leading-none">
+                  APPARENT (PARALLAX)
+                </span>
+              )}
             {buretteRefillCount > 0 && (
               <span className="text-[10px] font-mono text-neutral-400 tabular-nums leading-none">
                 COL {columnDispensedMl.toFixed(2)} mL · REFILL ×{buretteRefillCount}
@@ -583,7 +637,7 @@ export const TitrationWorkspace: React.FC<TitrationWorkspaceProps> = ({
         onClose={() => setIsUnknownModalOpen(false)}
         activeSampleId={activeUnknownId}
         onSelectSample={(sampleId) => setActiveUnknownId(sampleId)}
-        currentDispensedVolume={titrationState.dispensedVolume}
+        currentDispensedVolume={apparentReadingMl}
         onApplySampleToLab={handleApplyUnknownSample}
         onSubmitResult={markUnknownSubmitted}
       />

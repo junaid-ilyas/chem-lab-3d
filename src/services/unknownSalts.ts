@@ -5,7 +5,10 @@ export type UnknownSaltId =
   | 'mystery_x2'
   | 'mystery_x3'
   | 'mystery_x4'
-  | 'mystery_x5';
+  | 'mystery_x5'
+  | 'mystery_x6'
+  | 'mystery_x7'
+  | 'mystery_x8';
 
 export interface UnknownSaltDefinition {
   id: UnknownSaltId;
@@ -144,6 +147,78 @@ export const UNKNOWN_SALTS: Record<UnknownSaltId, UnknownSaltDefinition> = {
     ionicEquations: [
       'Ag⁺(aq) + Cl⁻(aq) → AgCl(s) ↓ (Curdy White)',
       'K⁺ excitation at 766.5 nm (4p → 4s electronic relaxation)',
+    ],
+  },
+  mystery_x6: {
+    id: 'mystery_x6',
+    code: 'SAMPLE-X06',
+    displayName: 'Unknown Salt X-06',
+    subtitle: 'Alkaline Glassmaking Powder',
+    description: 'Fine white alkaline powder sampled from a glass manufacturing feed hopper.',
+    badgeColor: 'bg-yellow-900/60 text-yellow-300 border-yellow-500/50',
+    trueCation: 'Na+',
+    trueAnion: 'CO3_2-',
+    trueSaltName: 'Sodium Carbonate',
+    trueFormula: 'Na₂CO₃',
+    fluidColorHex: '#f0fdf4',
+    fluidThreeColor: 0xf0fdf4,
+    flameWavelengthNm: 589.0,
+    flameColorName: 'Intense Golden Yellow',
+    cationGroupName: 'Group VI Cation (Alkali Metal)',
+    precipitationBehavior: 'Forms no hydroxide precipitate with NaOH/NH₄OH; yields BaCO₃ with BaCl₂ that dissolves in acid.',
+    confirmatoryTestSummary: 'Dil. HCl/H₂SO₄ triggers brisk CO₂↑ effervescence; flame test produces intense golden yellow D-line (589.0 nm).',
+    ionicEquations: [
+      'CO₃²⁻(aq) + 2H⁺(aq) → CO₂(g) ↑ + H₂O(l) (Brisk Effervescence)',
+      'Ba²⁺(aq) + CO₃²⁻(aq) → BaCO₃(s) ↓ (Acid-Soluble White)',
+      'Na⁺ excitation at 589.0 nm (3p → 3s D-line doublet)',
+    ],
+  },
+  mystery_x7: {
+    id: 'mystery_x7',
+    code: 'SAMPLE-X07',
+    displayName: 'Unknown Salt X-07',
+    subtitle: 'Water Treatment Flocculant',
+    description: 'Colorless crystalline coagulant obtained from a municipal water filtration plant.',
+    badgeColor: 'bg-slate-800/80 text-slate-200 border-slate-400/50',
+    trueCation: 'Al3+',
+    trueAnion: 'SO4_2-',
+    trueSaltName: 'Aluminum Sulfate',
+    trueFormula: 'Al₂(SO₄)₃',
+    fluidColorHex: '#f8fafc',
+    fluidThreeColor: 0xf8fafc,
+    flameWavelengthNm: 0,
+    flameColorName: 'No Characteristic Flame Color',
+    cationGroupName: 'Group III Cation (Amphoteric Hydroxide)',
+    precipitationBehavior: 'Forms gelatinous white Al(OH)₃ that dissolves in excess NaOH ([Al(OH)₄]⁻) but remains INSOLUBLE in excess NH₄OH.',
+    confirmatoryTestSummary: 'Distinguished from Zn²⁺ by insolubility in excess NH₄OH; BaCl₂ confirms sulfate via acid-insoluble BaSO₄.',
+    ionicEquations: [
+      'Al³⁺(aq) + 3OH⁻(aq) → Al(OH)₃(s) ↓ (White Gelatinous)',
+      'Al(OH)₃(s) + OH⁻(aq) → [Al(OH)₄]⁻(aq) (Soluble Aluminate)',
+      'Ba²⁺(aq) + SO₄²⁻(aq) → BaSO₄(s) ↓ (Dense White Insoluble)',
+    ],
+  },
+  mystery_x8: {
+    id: 'mystery_x8',
+    code: 'SAMPLE-X08',
+    displayName: 'Unknown Salt X-08',
+    subtitle: 'Galvanizing Bath Electrolyte',
+    description: 'Clear colorless aqueous salt solution recovered from a metal plating workshop.',
+    badgeColor: 'bg-cyan-900/60 text-cyan-300 border-cyan-500/50',
+    trueCation: 'Zn2+',
+    trueAnion: 'SO4_2-',
+    trueSaltName: 'Zinc Sulfate',
+    trueFormula: 'ZnSO₄',
+    fluidColorHex: '#f8fafc',
+    fluidThreeColor: 0xf8fafc,
+    flameWavelengthNm: 0,
+    flameColorName: 'No Characteristic Flame Color',
+    cationGroupName: 'Group IV Cation (Amphoteric / Ammine Complex)',
+    precipitationBehavior: 'Forms white gelatinous Zn(OH)₂ that dissolves in BOTH excess NaOH ([Zn(OH)₄]²⁻) and excess NH₄OH ([Zn(NH₃)₄]²⁺).',
+    confirmatoryTestSummary: 'Dissolution in both excess alkalis differentiates Zn²⁺ from Al³⁺; BaCl₂ confirms SO₄²⁻.',
+    ionicEquations: [
+      'Zn²⁺(aq) + 2OH⁻(aq) → Zn(OH)₂(s) ↓ (White Gelatinous)',
+      'Zn(OH)₂(s) + 2OH⁻(aq) → [Zn(OH)₄]²⁻(aq) (Zincate Complex)',
+      'Zn(OH)₂(s) + 4NH₃(aq) → [Zn(NH₃)₄]²⁺(aq) + 2OH⁻(aq)',
     ],
   },
 };

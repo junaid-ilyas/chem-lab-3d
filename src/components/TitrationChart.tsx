@@ -22,6 +22,7 @@ interface TitrationChartProps {
   className?: string;
   collapsible?: boolean;
   isUnknownMode?: boolean;
+  hideDigitalPh?: boolean;
   unknownSampleName?: string;
   dragContainerRef: React.RefObject<HTMLDivElement | null>;
 }
@@ -38,6 +39,7 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
   className = '',
   collapsible = true,
   isUnknownMode = false,
+  hideDigitalPh = false,
   unknownSampleName,
   dragContainerRef,
 }) => {
@@ -284,6 +286,27 @@ export const TitrationChart: React.FC<TitrationChartProps> = ({
   const indTopY = getY(Math.min(maxPh, indicatorProfile.phRange[1]));
   const indBottomY = getY(Math.max(0, indicatorProfile.phRange[0]));
   const indBandHeight = Math.max(3, indBottomY - indTopY);
+
+  if (hideDigitalPh) {
+    return (
+      <div
+        className={`bg-[#f5f2e9] technical-border rounded-xl border-2 border-amber-700 shadow-xl p-3 select-none pointer-events-auto ${className}`}
+      >
+        <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-amber-950 font-bold border-b border-[#ded8c7] pb-1.5">
+          <div className="flex items-center gap-1.5">
+            <Activity className="w-3 h-3 text-amber-700" />
+            <span>{unknownSampleName || 'UNKNOWN'} · STRICT OPTICAL</span>
+          </div>
+          <span className="bg-amber-300 text-amber-950 px-1.5 py-0.5 rounded text-[9px] font-extrabold">
+            pH MASKED
+          </span>
+        </div>
+        <p className="mt-2 text-[11px] font-mono text-neutral-700 leading-snug">
+          Digital pH curve &amp; benchtop meter are disabled in Strict Optical exam mode. Determine the equivalence endpoint optically using your indicator color transition and leveled meniscus reading.
+        </p>
+      </div>
+    );
+  }
 
   if (!isExpanded && collapsible) {
     return (

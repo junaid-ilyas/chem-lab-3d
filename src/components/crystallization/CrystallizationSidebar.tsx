@@ -153,8 +153,21 @@ export const CrystallizationSidebar: React.FC<CrystallizationSidebarProps> = ({
         )}
 
         <div className="text-[10px] font-mono text-neutral-600 pt-1 border-t border-[#ded8c7]">
-          Insoluble Impurity: <span className="font-semibold text-neutral-800">{profile.contaminantName}</span>
+          {profile.contaminantType === 'soluble_salt' ? 'Soluble Impurity:' : 'Insoluble Impurity:'}{' '}
+          <span className="font-semibold text-neutral-800">{profile.contaminantName}</span>
         </div>
+
+        {state.solute === 'potassium_alum' && state.temperatureC > 92.5 && (
+          <div className="p-2 rounded bg-amber-100/90 border border-amber-500/70 text-[10px] font-mono text-amber-950 font-semibold leading-snug">
+            ⚠ THERMAL MELT WARNING: Above 92.5 °C, KAl(SO₄)₂·12H₂O melts in its own water of crystallization. Reduce heat to avoid dehydration.
+          </div>
+        )}
+
+        {state.solute === 'potassium_nitrate' && state.solventVolumeMl < 17.0 && (
+          <div className="p-2 rounded bg-amber-100/90 border border-amber-500/70 text-[10px] font-mono text-amber-950 font-semibold leading-snug">
+            ⚠ OVER-EVAPORATION: Solvent below 17.0 mL exceeds NaCl solubility (35.7 g/100 mL at 0 °C) and will co-crystallize NaCl impurity.
+          </div>
+        )}
       </div>
 
       {/* 3. Hot Gravity Filtration Action Card (Step 2) */}

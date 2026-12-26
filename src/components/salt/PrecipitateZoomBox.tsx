@@ -4,6 +4,7 @@ import { useDraggablePill } from '../../hooks/useDraggablePill';
 
 interface PrecipitateZoomBoxProps {
   precipitate: PrecipitateInfo | null;
+  precipitates?: PrecipitateInfo[];
   fluidColorHex: string;
   tubeLabel: string;
   fluidVolumeMl?: number;
@@ -15,6 +16,7 @@ interface PrecipitateZoomBoxProps {
 
 export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
   precipitate,
+  precipitates,
   fluidColorHex,
   tubeLabel,
   fluidVolumeMl = 4.2,
@@ -230,11 +232,13 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
           {/* Micro Caption Typography matching Design Reference */}
           <div className="mt-2 text-left font-mono space-y-0.5">
             <div className="flex items-center justify-between text-xs font-bold text-white tracking-wide">
-              <div className="flex items-center gap-1.5">
-                <span>{hasEffervescence ? 'GAS //' : 'PPT //'}</span>
-                <span className={hasEffervescence ? 'text-amber-400 font-extrabold' : 'text-amber-400 font-extrabold'}>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="shrink-0">{hasEffervescence ? 'GAS //' : 'PPT //'}</span>
+                <span className="text-amber-400 font-extrabold truncate">
                   {hasEffervescence
                     ? (effervescenceGas?.split(' ')[0] || 'CO₂↑')
+                    : precipitates && precipitates.length > 0
+                    ? precipitates.map((p) => p.formula).join(' + ')
                     : (precipitate ? precipitate.formula : 'None')}
                 </span>
               </div>

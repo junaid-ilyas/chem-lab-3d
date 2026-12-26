@@ -7,6 +7,7 @@ import {
   SALT_PRESETS,
   SaltPreset,
   buildSaltVerificationLedger,
+  getObservedFlameEmission,
   simulateReagentAddition,
 } from '../../services/saltChemistry';
 import { UNKNOWN_SALTS, UnknownSaltId } from '../../services/unknownSalts';
@@ -17,6 +18,8 @@ function cloneInitialTestTubes(): TestTubeState[] {
     ...t,
     addedReagents: t.addedReagents.map((r) => ({ ...r })),
     precipitate: t.precipitate ? { ...t.precipitate } : null,
+    precipitates: t.precipitates ? t.precipitates.map((p) => ({ ...p })) : t.precipitate ? [{ ...t.precipitate }] : [],
+    reagentCounts: t.reagentCounts ? { ...t.reagentCounts } : {},
   }));
 }
 
@@ -83,6 +86,8 @@ export function useSaltAnalysisLab() {
         fluidThreeColor: sample.fluidThreeColor,
         hasPrecipitate: false,
         precipitate: null,
+        precipitates: [],
+        reagentCounts: {},
         hasEffervescence: false,
         effervescenceGas: undefined,
         carbonateConsumed: false,
@@ -115,7 +120,7 @@ export function useSaltAnalysisLab() {
     (index: number) => {
       setSaltState((prev) => {
         const selected = prev.tubes[index] || prev.tubes[0];
-        const flame = FLAME_EMISSIONS[selected.cation] || FLAME_EMISSIONS['none'];
+        const flame = getObservedFlameEmission(selected.cation, prev.airVaneAngleDeg);
         const tested = Boolean(selected.hasFlameTested);
         const masked = isUnknownSaltMode && index === 0;
         const protocol = buildSaltVerificationLedger(selected, masked);
@@ -159,6 +164,8 @@ export function useSaltAnalysisLab() {
           fluidThreeColor: preset.fluidThreeColor,
           hasPrecipitate: false,
           precipitate: null,
+          precipitates: [],
+          reagentCounts: {},
           hasEffervescence: false,
           effervescenceGas: undefined,
           carbonateConsumed: false,
@@ -200,7 +207,7 @@ export function useSaltAnalysisLab() {
       };
       newTubes[prev.activeTubeIndex] = updatedTube;
 
-      const flame = FLAME_EMISSIONS[updatedTube.cation] || FLAME_EMISSIONS['none'];
+      const flame = getObservedFlameEmission(updatedTube.cation, prev.airVaneAngleDeg);
       const masked = isUnknownSaltMode && prev.activeTubeIndex === 0;
       const protocol = buildSaltVerificationLedger(updatedTube, masked);
       audioEngine.playStopcockClick();
@@ -213,6 +220,10 @@ export function useSaltAnalysisLab() {
         verificationLedger: protocol.ledger,
         spectroscopyWavelengthNm: flame.wavelengthNm,
         flameLabel: flame.label,
+        lastReactionNote:
+          prev.airVaneAngleDeg <= 15
+            ? 'Luminous safety flame masks weak emissions! Open Bunsen air collar to oxidizing blue flame.'
+            : prev.lastReactionNote,
       };
     });
   }, [isUnknownSaltMode]);
@@ -290,7 +301,7 @@ export function useSaltAnalysisLab() {
         };
         newTubes[targetIndex] = updatedTargetTube;
 
-        const flame = FLAME_EMISSIONS[cation] || FLAME_EMISSIONS['none'];
+        const flame = getObservedFlameEmission(cation, prev.airVaneAngleDeg);
         const activeTubeAfterUpdate = newTubes[prev.activeTubeIndex] || updatedTargetTube;
         const masked = isUnknownSaltMode && prev.activeTubeIndex === 0;
         const protocol = buildSaltVerificationLedger(activeTubeAfterUpdate, masked);
@@ -376,6 +387,8 @@ export function useSaltAnalysisLab() {
         fluidThreeColor: baseThree,
         hasPrecipitate: false,
         precipitate: null,
+        precipitates: [],
+        reagentCounts: {},
         hasEffervescence: false,
         effervescenceGas: undefined,
         carbonateConsumed: false,
@@ -446,11 +459,16 @@ export function useSaltAnalysisLab() {
   const handleRotateSaltAirVane = useCallback(() => {
     setSaltState((prev) => {
       const nextMode = prev.bunsenMode === 'oxidizing' ? 'safety' : 'oxidizing';
+      const nextAngle = nextMode === 'oxidizing' ? 65 : 10;
+      const currentTube = prev.tubes[prev.activeTubeIndex] || prev.tubes[0];
+      const flame = getObservedFlameEmission(currentTube.cation, nextAngle);
       audioEngine.playStopcockClick();
       return {
         ...prev,
         bunsenMode: nextMode,
-        airVaneAngleDeg: nextMode === 'oxidizing' ? 65 : 10,
+        airVaneAngleDeg: nextAngle,
+        spectroscopyWavelengthNm: currentTube.hasFlameTested ? flame.wavelengthNm : prev.spectroscopyWavelengthNm,
+        flameLabel: currentTube.hasFlameTested ? flame.label : prev.flameLabel,
       };
     });
   }, []);

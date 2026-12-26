@@ -26,6 +26,7 @@ export interface BuretteAnchor {
 interface ThreeLabCanvasProps {
   titrationState: TitrationState;
   equivalenceVolume?: number;
+  hideDigitalPh?: boolean;
   stagedIds?: string[];
   onDropLanded?: () => void;
   onBuretteAnchorUpdate?: (anchor: BuretteAnchor) => void;
@@ -39,6 +40,7 @@ const _projBot = new THREE.Vector3();
 export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
   titrationState,
   equivalenceVolume = 25.0,
+  hideDigitalPh = false,
   stagedIds,
   onDropLanded,
   onBuretteAnchorUpdate,
@@ -47,6 +49,9 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
   const mountRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef(titrationState);
   stateRef.current = titrationState;
+
+  const hideDigitalPhRef = useRef(hideDigitalPh);
+  hideDigitalPhRef.current = hideDigitalPh;
 
   const equivalenceVolumeRef = useRef(equivalenceVolume);
   equivalenceVolumeRef.current = equivalenceVolume;
@@ -858,9 +863,9 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     meterCanvas.height = 800;
     const mCtx = meterCanvas.getContext('2d')!;
 
-    const updateMeterDisplay = (ph: number, tempC: number = 25.0) => {
+    const updateMeterDisplay = (ph: number, tempC: number = 25.0, masked: boolean = false) => {
       // 1. Light Laboratory LCD Screen Background
-      mCtx.fillStyle = '#edf3eb'; // Clean light LCD greenish-gray / paper white
+      mCtx.fillStyle = masked ? '#fef3c7' : '#edf3eb'; // Amber tint when masked in Strict Optical mode
       mCtx.fillRect(0, 0, 1024, 800);
 
       // 2. High-Contrast Outer Border Frame
@@ -885,10 +890,10 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       mCtx.font = 'bold 30px "DM Mono", monospace';
       mCtx.fillText('BENCHTOP POTENTIOMETRIC pH METER', 44, 76);
 
-      // Calibration status badge (Dark Forest Green)
-      mCtx.fillStyle = '#15803d';
+      // Calibration status badge
+      mCtx.fillStyle = masked ? '#b45309' : '#15803d';
       mCtx.font = 'bold 28px "DM Mono", monospace';
-      mCtx.fillText('CAL: OK [100%]', 730, 76);
+      mCtx.fillText(masked ? 'STRICT OPTICAL' : 'CAL: OK [100%]', masked ? 680 : 730, 76);
 
       // Horizontal separator line
       mCtx.strokeStyle = '#94a3b8';
@@ -898,19 +903,17 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       mCtx.lineTo(984, 105);
       mCtx.stroke();
 
-      // 4. GIANT CRISP BLACK DIGITAL pH READOUT (High Visibility)
-      // "pH" Label
+      // 4. GIANT CRISP DIGITAL pH READOUT (Masked in Strict Optical Exam Mode)
       mCtx.fillStyle = '#0f172a';
       mCtx.font = 'bold 76px "DM Mono", monospace';
       mCtx.fillText('pH', 70, 360);
 
-      // Massive numerical readout in SOLID JET BLACK
-      mCtx.fillStyle = '#000000';
-      mCtx.font = 'bold 220px "DM Mono", monospace';
-      mCtx.fillText(`${ph.toFixed(2)}`, 240, 395);
+      mCtx.fillStyle = masked ? '#b45309' : '#000000';
+      mCtx.font = masked ? 'bold 160px "DM Mono", monospace' : 'bold 220px "DM Mono", monospace';
+      mCtx.fillText(masked ? 'MASKED' : `${ph.toFixed(2)}`, 240, 395);
 
       // 5. Secondary Environmental & Potential Metrics Box
-      mCtx.fillStyle = '#dbe4d9'; // Subtle contrasting light panel
+      mCtx.fillStyle = masked ? '#fde68a' : '#dbe4d9';
       mCtx.fillRect(40, 480, 944, 130);
       mCtx.strokeStyle = '#94a3b8';
       mCtx.lineWidth = 3;
@@ -924,17 +927,27 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       const nernstMv = (7.0 - ph) * 59.16;
       mCtx.fillStyle = '#000000';
       mCtx.font = 'bold 36px "DM Mono", monospace';
-      mCtx.fillText(`NERNST: ${nernstMv >= 0 ? '+' : ''}${nernstMv.toFixed(1)} mV`, 420, 560);
+      mCtx.fillText(
+        masked ? 'NERNST: ---- mV' : `NERNST: ${nernstMv >= 0 ? '+' : ''}${nernstMv.toFixed(1)} mV`,
+        420,
+        560
+      );
 
       // Sensor Stability Indicator
-      mCtx.fillStyle = '#166534';
+      mCtx.fillStyle = masked ? '#92400e' : '#166534';
       mCtx.font = 'bold 32px "DM Mono", monospace';
-      mCtx.fillText('STABLE [✓]', 780, 560);
+      mCtx.fillText(masked ? 'BLIND EXAM' : 'STABLE [✓]', masked ? 750 : 780, 560);
 
       // 6. Technical Scale Indicator
       mCtx.fillStyle = '#475569';
       mCtx.font = 'bold 24px "DM Mono", monospace';
-      mCtx.fillText('RANGE: 0.00 – 14.00 pH · RESOLUTION: 0.01 pH · BNC COMBINATION INPUT', 44, 725);
+      mCtx.fillText(
+        masked
+          ? 'STRICT OPTICAL EXAM: RELY ON VISUAL INDICATOR ENDPOINT TRANSITION'
+          : 'RANGE: 0.00 – 14.00 pH · RESOLUTION: 0.01 pH · BNC COMBINATION INPUT',
+        44,
+        725
+      );
     };
 
     updateMeterDisplay(1.00);
@@ -1038,6 +1051,7 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
     let prevHanging = false;
     let lastAnchor = { x: -9999, y: -9999, width: -9999, height: -9999, visible: false };
     let lastMeterPh = -999;
+    let lastMeterMasked = false;
 
     // Render Loop
     let animId = 0;
@@ -1142,9 +1156,11 @@ export const ThreeLabCanvas: React.FC<ThreeLabCanvasProps> = ({
       meniscusRimMat.color.setHex(colorProfile.threeColor);
 
       // Refresh 3D Benchtop Digital pH Meter Display
-      if (Math.abs(ph - lastMeterPh) >= 0.01) {
+      const isMeterMasked = hideDigitalPhRef.current;
+      if (Math.abs(ph - lastMeterPh) >= 0.01 || isMeterMasked !== lastMeterMasked) {
         lastMeterPh = ph;
-        updateMeterDisplay(ph);
+        lastMeterMasked = isMeterMasked;
+        updateMeterDisplay(ph, 25.0, isMeterMasked);
         meterTex.needsUpdate = true;
       }
 

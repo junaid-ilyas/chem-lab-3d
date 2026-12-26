@@ -300,15 +300,41 @@ export function useCrystallizationLab(isActive: boolean) {
   }, []);
 
   const handleAddCrystallizationSolvent = useCallback((volumeMl: number) => {
-    setCrystallizationState((prev) => ({
-      ...prev,
-      solventVolumeMl: prev.solventVolumeMl + volumeMl,
-      filtrationStatus: prev.filtrationStatus === 'filtered' ? 'idle' : prev.filtrationStatus,
-      hasColdWash: prev.filtrationStatus === 'filtered' ? false : prev.hasColdWash,
-      isWeighedOnWatchGlass:
-        prev.filtrationStatus === 'filtered' ? false : prev.isWeighedOnWatchGlass,
-      protocolStep: prev.filtrationStatus === 'filtered' ? 1 : prev.protocolStep,
-    }));
+    setCrystallizationState((prev) => {
+      const nextSolventMl = prev.solventVolumeMl + volumeMl;
+      let nextDissolved = prev.dissolvedSoluteG;
+      let nextCrystallized = prev.crystallizedMassG;
+      let nextGrowthProgress = prev.growthProgress;
+
+      // Undersaturated dilution when burner is OFF redissolves crystallized solute back into solution
+      if (prev.burnerIntensity === 'off' && prev.filtrationStatus === 'idle' && nextCrystallized > 0) {
+        const profile = SOLUTE_PROFILES[prev.solute];
+        const maxCapacity = calculateMaxSoluteCapacityG(prev.solute, prev.temperatureC, nextSolventMl);
+        const headroom = Math.max(0, maxCapacity - nextDissolved);
+        const redissolved = Math.min(nextCrystallized, headroom);
+        if (redissolved > 0) {
+          nextDissolved = Number((nextDissolved + redissolved).toFixed(2));
+          nextCrystallized = Number((nextCrystallized - redissolved).toFixed(2));
+          const theoreticalPure = (prev.crudeMassG * profile.initialPurityPct) / 100.0;
+          nextGrowthProgress = Number(
+            Math.min(1.0, nextCrystallized / (theoreticalPure || 1.0)).toFixed(3)
+          );
+        }
+      }
+
+      return {
+        ...prev,
+        solventVolumeMl: nextSolventMl,
+        dissolvedSoluteG: nextDissolved,
+        crystallizedMassG: nextCrystallized,
+        growthProgress: nextGrowthProgress,
+        filtrationStatus: prev.filtrationStatus === 'filtered' ? 'idle' : prev.filtrationStatus,
+        hasColdWash: prev.filtrationStatus === 'filtered' ? false : prev.hasColdWash,
+        isWeighedOnWatchGlass:
+          prev.filtrationStatus === 'filtered' ? false : prev.isWeighedOnWatchGlass,
+        protocolStep: prev.filtrationStatus === 'filtered' ? 1 : prev.protocolStep,
+      };
+    });
     audioEngine.playDropPlink();
   }, []);
 

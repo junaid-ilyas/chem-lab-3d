@@ -46,7 +46,8 @@ export const CrystallizationDossierModal: React.FC<CrystallizationDossierModalPr
     actualMassG,
     state.crudeMassG,
     state.hasColdWash,
-    state.hotFilterLossG
+    state.hotFilterLossG,
+    state.solventVolumeMl
   );
 
   const actualRecoveryPct = (actualMassG / state.crudeMassG) * 100.0;
@@ -169,24 +170,44 @@ export const CrystallizationDossierModal: React.FC<CrystallizationDossierModalPr
             </div>
           </div>
 
-          {/* Physical Analytical Melting Point Test */}
+          {/* Physical Analytical Thermal Verification Test */}
           <div className="border border-[#cdc7b5] rounded-lg overflow-hidden bg-white text-xs">
             <div className="bg-[#ede8dc] px-3 py-1.5 font-bold border-b border-[#cdc7b5] text-neutral-800 uppercase text-[10px]">
-              Thermal Purity Verification (Melting Point Depression)
+              {evaluation.verificationMode === 'capillary_mp'
+                ? 'Capillary Melting Point Verification'
+                : 'Hydrate Thermal Verification & Assay Purity'}
             </div>
             <div className="p-3 space-y-1.5">
               <div className="flex justify-between">
-                <span className="text-neutral-600">Literature Pure Melting Point:</span>
+                <span className="text-neutral-600">
+                  {evaluation.verificationMode === 'capillary_mp'
+                    ? 'Literature Pure Melting Point:'
+                    : 'Literature Transition / Dehydration Temp:'}
+                </span>
                 <span className="font-bold">{profile.meltingPointPureC.toFixed(1)} °C</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-neutral-600">Sample Observed Melting Point:</span>
+                <span className="text-neutral-600">
+                  {evaluation.verificationMode === 'capillary_mp'
+                    ? 'Observed Capillary Melting Point:'
+                    : 'Observed Thermal Verification Temp:'}
+                </span>
                 <span className="font-bold text-amber-700">{evaluation.meltingPointObservedC.toFixed(1)} °C</span>
               </div>
+              {evaluation.verificationMode === 'hydrate_assay' && (
+                <div className="flex justify-between">
+                  <span className="text-neutral-600">Gravimetric Assay Purity:</span>
+                  <span className="font-bold text-emerald-700">{evaluation.purityPct.toFixed(1)}%</span>
+                </div>
+              )}
               <p className="text-[10px] text-neutral-500 pt-1 border-t border-neutral-100">
-                {evaluation.purityPct > 96.0
-                  ? 'Sharp, narrow melting range matches pure standard; confirms high lattice purity with minimal interstitial defects.'
-                  : 'Slight melting point depression and broadening confirms residual trace contaminants or occluded mother liquor.'}
+                {evaluation.verificationMode === 'capillary_mp'
+                  ? evaluation.purityPct > 96.0
+                    ? 'Sharp, narrow capillary melting range matches pure benzoic acid standard.'
+                    : 'Colligative melting point depression indicates occluded mother liquor or soluble impurity.'
+                  : evaluation.coCrystallizedImpurityG > 0
+                  ? `Co-crystallized NaCl (~${evaluation.coCrystallizedImpurityG.toFixed(2)} g) lowered assay purity due to over-evaporation.`
+                  : 'Inorganic hydrates/salts are verified by assay purity and thermal dehydration rather than organic capillary ΔTm (insoluble grit does not depress lattice Tm).'}
               </p>
             </div>
           </div>

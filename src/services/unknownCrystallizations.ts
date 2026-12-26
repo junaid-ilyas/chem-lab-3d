@@ -147,7 +147,8 @@ export function evaluateUnknownCrystallization(
     actualMassG,
     state.crudeMassG,
     state.hasColdWash,
-    state.hotFilterLossG
+    state.hotFilterLossG,
+    state.solventVolumeMl
   );
 
   // 1. Solute Identification (50 pts)

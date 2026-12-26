@@ -11,15 +11,19 @@ import {
   calculateEquivalenceVolume,
   calculateTitrationPh,
 } from '../../services/chemistryKinetics';
+import { calculateParallax } from '../../services/opticalParallax';
 import { UNKNOWN_SAMPLES, UnknownSampleId } from '../../services/unknownSamples';
 import { audioEngine } from '../../services/audioEngine';
 import type { BuretteAnchor } from '../../components/ThreeLabCanvas';
+
+export type ExamDifficulty = 'standard' | 'strict_optical';
 
 const BURETTE_CAPACITY_ML = 50.0;
 const MAX_TOTAL_DISPENSED_ML = 100.0;
 
 export function useTitrationLab() {
   const [labMode, setLabMode] = useState<LabMode>('guided');
+  const [examDifficulty, setExamDifficulty] = useState<ExamDifficulty>('standard');
   const [activeUnknownId, setActiveUnknownId] = useState<UnknownSampleId>('sample_a');
   const [isUnknownModalOpen, setIsUnknownModalOpen] = useState<boolean>(false);
   const [isDossierOpen, setIsDossierOpen] = useState<boolean>(false);
@@ -31,13 +35,11 @@ export function useTitrationLab() {
   const lastDispensedRef = useRef(0);
   const unstirredVolumeAccRef = useRef(0);
   const parallaxVolumeAccRef = useRef(0);
-  const parallaxExcursionPenalizedRef = useRef(false);
 
   const resetPedagogicalRefs = useCallback(() => {
     lastDispensedRef.current = 0;
     unstirredVolumeAccRef.current = 0;
     parallaxVolumeAccRef.current = 0;
-    parallaxExcursionPenalizedRef.current = false;
   }, []);
 
   const [titrationState, setTitrationState] = useState<TitrationState>({
@@ -122,8 +124,7 @@ export function useTitrationLab() {
     }
 
     const angle = Math.abs(titrationState.viewingAngle ?? 0);
-    const hasExcessiveParallax =
-      angle > 15 || (titrationState.isEyeLevelAligned === false && angle > 2.5);
+    const hasExcessiveParallax = angle > 1.5;
     if (hasExcessiveParallax) {
       parallaxVolumeAccRef.current += delta;
       const units = Math.floor(parallaxVolumeAccRef.current / 2.0);
@@ -501,27 +502,31 @@ export function useTitrationLab() {
     });
   }, []);
 
-  const handleEyeLevelChange = useCallback((angle: number, isAligned: boolean) => {
-    if (Math.abs(angle) > 15) {
-      if (!parallaxExcursionPenalizedRef.current) {
-        parallaxExcursionPenalizedRef.current = true;
-        setIntegrityScore((prev) => Math.max(0, Math.min(100, prev - 2)));
-      }
-    } else {
-      parallaxExcursionPenalizedRef.current = false;
-    }
+  const handleEyeLevelChange = useCallback(
+    (angle: number, isAligned: boolean, _apparentVolume?: number) => {
+      setTitrationState((prev) => {
+        if (prev.viewingAngle === angle && prev.isEyeLevelAligned === isAligned) {
+          return prev;
+        }
+        return {
+          ...prev,
+          viewingAngle: angle,
+          isEyeLevelAligned: isAligned,
+        };
+      });
+    },
+    []
+  );
 
-    setTitrationState((prev) => {
-      if (prev.viewingAngle === angle && prev.isEyeLevelAligned === isAligned) {
-        return prev;
-      }
-      return {
-        ...prev,
-        viewingAngle: angle,
-        isEyeLevelAligned: isAligned,
-      };
-    });
-  }, []);
+  const columnDispensedMl =
+    titrationState.columnDispensedMl ??
+    Math.min(BURETTE_CAPACITY_ML, titrationState.dispensedVolume);
+  const apparentReadingMl = Number(
+    (
+      (titrationState.buretteRefillCount ?? 0) * BURETTE_CAPACITY_ML +
+      calculateParallax(columnDispensedMl, titrationState.viewingAngle ?? 0).apparentReadingMl
+    ).toFixed(2)
+  );
 
   const markUnknownSubmitted = useCallback(() => {
     setTitrationState((prev) => ({ ...prev, isUnknownSubmitted: true }));
@@ -529,6 +534,8 @@ export function useTitrationLab() {
 
   return {
     labMode,
+    examDifficulty,
+    setExamDifficulty,
     activeUnknownId,
     setActiveUnknownId,
     isUnknownModalOpen,
@@ -544,9 +551,8 @@ export function useTitrationLab() {
     currentPh,
     currentEquivalenceVolume,
     buretteRefillCount: titrationState.buretteRefillCount ?? 0,
-    columnDispensedMl:
-      titrationState.columnDispensedMl ??
-      Math.min(BURETTE_CAPACITY_ML, titrationState.dispensedVolume),
+    columnDispensedMl,
+    apparentReadingMl,
     titrationHistory,
     handleAddVolume,
     handleSetFlowMode,

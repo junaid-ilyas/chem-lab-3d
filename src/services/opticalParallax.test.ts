@@ -75,4 +75,19 @@ describe('opticalParallax calculateParallax', () => {
     const ceilClamped = calculateParallax(49.98, -5.0);
     assert.equal(ceilClamped.apparentReadingMl, 50);
   });
+
+  it('produces non-zero apparent reading bias above the 1.5 degree integrity penalty threshold', () => {
+    const withinSafeDispense = calculateParallax(25.0, 1.5);
+    const excessiveTilt = calculateParallax(25.0, 2.0);
+    const upwardTilt = calculateParallax(25.0, -2.0);
+
+    assert.equal(withinSafeDispense.isAligned, false);
+    assert.ok(Math.abs(excessiveTilt.apparentVolumeErrorMl) > Math.abs(withinSafeDispense.apparentVolumeErrorMl));
+    assert.ok(excessiveTilt.apparentReadingMl < 25.0);
+    assert.ok(upwardTilt.apparentReadingMl > 25.0);
+
+    // Cumulative reading with 1 burette refill (50.0 mL + column reading)
+    const refilledApparent = Number((50.0 + calculateParallax(25.0, -2.0).apparentReadingMl).toFixed(2));
+    assert.ok(refilledApparent > 75.0 && refilledApparent < 76.0);
+  });
 });

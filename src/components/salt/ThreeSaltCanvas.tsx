@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { SaltAnalysisState, CationType } from '../../types/salt';
-import { FLAME_EMISSIONS } from '../../services/saltChemistry';
+import { getObservedFlameEmission } from '../../services/saltChemistry';
 import { audioEngine } from '../../services/audioEngine';
 import { subscribeCanvasVisibility } from '../../services/canvasVisibility';
 import {
@@ -814,8 +814,12 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
                       'Holding Blank (Distilled Water) in flame: Clean blue flame with no atomic flare (Negative Control).'
                     );
                   } else {
-                    const prof = FLAME_EMISSIONS[coated];
-                    if (prof && prof.wavelengthNm > 0) {
+                    const prof = getObservedFlameEmission(coated, stateRef.current.airVaneAngleDeg);
+                    if (stateRef.current.airVaneAngleDeg <= 15) {
+                      setWandModeNotice(
+                        '⚠️ Luminous safety flame masks weak emissions! Open the Bunsen air collar to roaring blue.'
+                      );
+                    } else if (prof && prof.wavelengthNm > 0) {
                       setWandModeNotice(
                         `🔥 Burning ${coated} (${prof.colorName})! λ = ${prof.wavelengthNm} nm.`
                       );
@@ -1168,7 +1172,10 @@ export const ThreeSaltCanvas: React.FC<ThreeSaltCanvasProps> = ({
           ? activeTube.cation
           : (animStateRef.current.coatedCation || 'none');
 
-        const burningProfile = FLAME_EMISSIONS[currentBurningCation] || FLAME_EMISSIONS['none'];
+        const burningProfile = getObservedFlameEmission(
+          currentBurningCation,
+          currentState.airVaneAngleDeg
+        );
 
         const hasFlameEmission =
           isLoopInFlame &&

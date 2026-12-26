@@ -74,6 +74,7 @@ export const SaltWorkspace: React.FC<SaltWorkspaceProps> = ({
 
           <PrecipitateZoomBox
             precipitate={activeSaltTube.precipitate}
+            precipitates={activeSaltTube.precipitates}
             fluidColorHex={activeSaltTube.fluidColorHex}
             tubeLabel={activeSaltTube.label}
             fluidVolumeMl={activeSaltTube.fluidVolumeMl}

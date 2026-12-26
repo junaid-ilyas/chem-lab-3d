@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   INITIAL_TEST_TUBES,
+  MATRIX_CELLS,
+  SOLUBILITY_MATRIX_IONS,
+  SOLUBILITY_MATRIX_REAGENTS,
+  getObservedFlameEmission,
   simulateReagentAddition,
 } from './saltChemistry';
-import { evaluateUnknownSalt } from './unknownSalts';
+import { UNKNOWN_SALTS, evaluateUnknownSalt } from './unknownSalts';
 import { TestTubeState } from '../types/salt';
 
 function makeTube(overrides: Partial<TestTubeState>): TestTubeState {
@@ -175,6 +179,79 @@ describe('saltChemistry qualitative wet-test reactions', () => {
     assert.equal(tube3.hasPrecipitate, false);
     assert.equal(tube3.precipitate, null);
     assert.deepEqual(tube3.addedReagents, []);
+  });
+
+  it('tracks multi-precipitate state so excess NH4OH dissolves Cu(OH)2 without erasing BaSO4', () => {
+    const cuTube = makeTube({
+      cation: 'Cu2+',
+      anion: 'SO4_2-',
+      saltName: 'Copper(II) Sulfate (CuSO₄)',
+    });
+
+    const step1 = simulateReagentAddition(cuTube, 'BaCl2', 'dropwise');
+    assert.equal(step1.updatedTube.precipitates?.length, 1);
+    assert.equal(step1.updatedTube.precipitates?.[0].formula, 'BaSO₄');
+
+    const step2 = simulateReagentAddition(step1.updatedTube, 'NH4OH', 'dropwise');
+    assert.equal(step2.updatedTube.precipitates?.length, 2);
+
+    const step3 = simulateReagentAddition(step2.updatedTube, 'NH4OH', 'excess');
+    assert.equal(step3.updatedTube.precipitates?.length, 1);
+    assert.equal(step3.updatedTube.precipitates?.[0].formula, 'BaSO₄');
+    assert.equal(step3.updatedTube.hasPrecipitate, true);
+    assert.equal(step3.updatedTube.fluidColorHex, '#0c4a6e');
+    assert.match(step3.reactionDescription, /BaSO₄.*remains/i);
+  });
+
+  it('escalates repeated dropwise additions (>= 3) into excess stoichiometry', () => {
+    const alTube = makeTube({
+      cation: 'Al3+',
+      anion: 'SO4_2-',
+      saltName: 'Aluminum Sulfate (Al₂(SO₄)₃)',
+    });
+    const d1 = simulateReagentAddition(alTube, 'NaOH', 'dropwise');
+    assert.equal(d1.updatedTube.hasPrecipitate, true);
+    const d2 = simulateReagentAddition(d1.updatedTube, 'NaOH', 'dropwise');
+    assert.equal(d2.updatedTube.hasPrecipitate, true);
+    const d3 = simulateReagentAddition(d2.updatedTube, 'NaOH', 'dropwise');
+    assert.equal(d3.updatedTube.hasPrecipitate, false);
+    assert.match(d3.reactionDescription, /\[Al\(OH\)₄\]⁻/);
+    assert.match(d3.reactionDescription, /cumulative aliquots reached excess/i);
+  });
+
+  it('supports Brown Ring test, expanded solubility matrix, Bunsen safety masking, and 8 unknown salts', () => {
+    const no3Tube = makeTube({ cation: 'Na+', anion: 'NO3-', saltName: 'Sodium Nitrate (NaNO₃)' });
+    const pos = simulateReagentAddition(no3Tube, 'BrownRing', 'dropwise');
+    assert.match(pos.reactionDescription, /POSITIVE Brown Ring Test/i);
+
+    const clTube = makeTube({ cation: 'Na+', anion: 'Cl-', saltName: 'Sodium Chloride (NaCl)' });
+    const neg = simulateReagentAddition(clTube, 'BrownRing', 'dropwise');
+    assert.match(neg.reactionDescription, /Negative Brown Ring Test/i);
+
+    for (const ion of ['Ca²⁺', 'Na⁺', 'K⁺', 'NH₄⁺', 'NO₃⁻']) {
+      assert.ok(SOLUBILITY_MATRIX_IONS.includes(ion), `Missing ion ${ion} in matrix`);
+    }
+    assert.ok(SOLUBILITY_MATRIX_REAGENTS.includes('Dil. H₂SO₄'));
+    assert.equal(MATRIX_CELLS['Dil. H₂SO₄']['Ba²⁺'], '✓');
+    assert.equal(MATRIX_CELLS['Dil. H₂SO₄']['Ca²⁺'], '✓');
+
+    const masked = getObservedFlameEmission('Cu2+', 10);
+    assert.equal(masked.wavelengthNm, 0);
+    assert.match(masked.label, /Safety Flame/i);
+    const open = getObservedFlameEmission('Cu2+', 65);
+    assert.equal(open.wavelengthNm, 515.2);
+
+    const unknownCodes = Object.values(UNKNOWN_SALTS).map((s) => s.code).sort();
+    assert.deepEqual(unknownCodes, [
+      'SAMPLE-X01',
+      'SAMPLE-X02',
+      'SAMPLE-X03',
+      'SAMPLE-X04',
+      'SAMPLE-X05',
+      'SAMPLE-X06',
+      'SAMPLE-X07',
+      'SAMPLE-X08',
+    ]);
   });
 });
 

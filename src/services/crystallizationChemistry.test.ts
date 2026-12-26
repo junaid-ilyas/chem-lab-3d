@@ -132,8 +132,69 @@ describe('evaluateCrystallizationPurity grading and technique rules', () => {
     assert.equal(optimal.crystalHabitRating, 'Pristine Gem-Quality');
 
     assert.ok(poor.purityPct < optimal.purityPct - 15);
-    assert.ok(poor.meltingPointObservedC < optimal.meltingPointObservedC);
     assert.ok(poor.feedback.some((f) => /Insoluble particulates/i.test(f)));
+    assert.equal(optimal.verificationMode, 'hydrate_assay');
+    // Insoluble grit does NOT depress inorganic hydrate melting point
+    assert.equal(poor.meltingPointObservedC, optimal.meltingPointObservedC);
+  });
+
+  it('fits benzoic_acid and potassium_alum curves to CRC values and models NaCl co-crystallization below 17 mL', () => {
+    const ba = SOLUTE_PROFILES.benzoic_acid.solubilityCurve;
+    assert.ok(Math.abs(ba(0) - 0.17) < 0.01);
+    assert.ok(Math.abs(ba(20) - 0.29) < 0.01);
+    assert.ok(ba(95) >= 6.7 && ba(100) <= 6.85);
+
+    const alum = SOLUTE_PROFILES.potassium_alum.solubilityCurve;
+    assert.ok(Math.abs(alum(0) - 5.7) < 0.05);
+    assert.ok(Math.abs(alum(20) - 11.4) < 0.05);
+
+    const baRes = evaluateCrystallizationPurity(
+      'benzoic_acid',
+      'ice_bath',
+      false,
+      false,
+      3.0,
+      5.0,
+      false,
+      0.0
+    );
+    assert.equal(baRes.verificationMode, 'capillary_mp');
+    assert.ok(baRes.meltingPointObservedC < SOLUTE_PROFILES.benzoic_acid.meltingPointPureC);
+
+    // Insoluble charcoal grit alone (slow cooling + seed + cold wash, hot filter skipped vs performed)
+    // must NOT depress benzoic acid's capillary melting point
+    const baFiltered = evaluateCrystallizationPurity('benzoic_acid', 'slow_bench', true, true, 3.0, 5.0, true, 0.0);
+    const baUnfiltered = evaluateCrystallizationPurity('benzoic_acid', 'slow_bench', true, false, 3.0, 5.0, true, 0.0);
+    assert.equal(baUnfiltered.meltingPointObservedC, baFiltered.meltingPointObservedC);
+
+    // KNO3 with 30g crude (80% pure -> 6g NaCl impurity): below 16.8 mL, NaCl exceeds 35.7 g/100 mL at 0 C
+    const safeVol = evaluateCrystallizationPurity(
+      'potassium_nitrate',
+      'slow_bench',
+      true,
+      false,
+      18.0,
+      30.0,
+      true,
+      0.0,
+      25.0
+    );
+    assert.equal(safeVol.coCrystallizedImpurityG, 0);
+
+    const overBoiled = evaluateCrystallizationPurity(
+      'potassium_nitrate',
+      'slow_bench',
+      true,
+      false,
+      18.0,
+      30.0,
+      true,
+      0.0,
+      12.0
+    );
+    assert.ok(overBoiled.coCrystallizedImpurityG > 1.5);
+    assert.ok(overBoiled.purityPct < safeVol.purityPct);
+    assert.ok(overBoiled.feedback.some((f) => /co-crystallize/i.test(f)));
   });
 });
 

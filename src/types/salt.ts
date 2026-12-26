@@ -23,7 +23,8 @@ export type ReagentType =
   | 'Dil_HCl'
   | 'Dil_H2SO4'
   | 'BaCl2'
-  | 'AgNO3';
+  | 'AgNO3'
+  | 'BrownRing';
 
 export type ReagentAdditionMode = 'dropwise' | 'excess';
 
@@ -63,7 +64,9 @@ export interface TestTubeState {
   fluidColorHex: string;
   fluidThreeColor: number;
   hasPrecipitate: boolean;
-  precipitate: PrecipitateInfo | null;
+  precipitate: PrecipitateInfo | null; // Derived primary precipitate for UI compatibility
+  precipitates?: PrecipitateInfo[]; // Full multi-precipitate solid phase list
+  reagentCounts?: Partial<Record<ReagentType, number>>; // Cumulative aliquot counts per reagent
   hasEffervescence?: boolean;
   effervescenceGas?: string;
   carbonateConsumed?: boolean;

@@ -122,6 +122,61 @@ export const FLAME_EMISSIONS: Record<CationType, FlameEmissionProfile> = {
 };
 
 /**
+ * Returns the observed flame emission profile coupled to the Bunsen burner air collar.
+ * When in luminous safety mode (airVaneAngleDeg <= 15), yellow carbon soot masks
+ * weak cation emissions until the air collar is opened to an oxidizing blue flame.
+ */
+export function getObservedFlameEmission(
+  cation: CationType,
+  airVaneAngleDeg = 65
+): FlameEmissionProfile {
+  const base = FLAME_EMISSIONS[cation] || FLAME_EMISSIONS['none'];
+  if (airVaneAngleDeg <= 15) {
+    // Only intense Na+ D-line (589 nm) can weakly cut through, still obscured by soot
+    return {
+      ...base,
+      wavelengthNm: 0,
+      label: 'Obscured — Luminous Safety Flame (Open Air Collar)',
+      colorName: 'Luminous Yellow (Soot Masked)',
+      flameHex: '#facc15',
+      flameThreeColor: 0xfacc15,
+      coreHex: '#ca8a04',
+      coreThreeColor: 0xca8a04,
+      description:
+        'Air collar is closed (safety flame). Luminous yellow carbon soot masks characteristic cation emission lines — open air vane to roaring blue oxidizing flame.',
+    };
+  }
+  return base;
+}
+
+function getTubePrecipitates(tube: TestTubeState): PrecipitateInfo[] {
+  if (tube.precipitates && tube.precipitates.length > 0) {
+    return tube.precipitates.map((p) => ({ ...p }));
+  }
+  return tube.precipitate ? [{ ...tube.precipitate }] : [];
+}
+
+function setTubePrecipitates(tube: TestTubeState, list: PrecipitateInfo[]): void {
+  tube.precipitates = list;
+  tube.hasPrecipitate = list.length > 0;
+  tube.precipitate = list.length > 0 ? list[0] : null;
+}
+
+function upsertPrecipitate(list: PrecipitateInfo[], next: PrecipitateInfo): PrecipitateInfo[] {
+  const idx = list.findIndex((p) => p.formula === next.formula);
+  if (idx >= 0) {
+    const copy = [...list];
+    copy[idx] = next;
+    return copy;
+  }
+  return [...list, next];
+}
+
+function removePrecipitate(list: PrecipitateInfo[], formula: string): PrecipitateInfo[] {
+  return list.filter((p) => p.formula !== formula);
+}
+
+/**
  * Deterministic reaction simulator for qualitative wet tests
  */
 export function simulateReagentAddition(
@@ -132,33 +187,73 @@ export function simulateReagentAddition(
   updatedTube: TestTubeState;
   reactionDescription: string;
 } {
+  const prevCounts: Partial<Record<ReagentType, number>> = { ...(tube.reagentCounts ?? {}) };
+  if (Object.keys(prevCounts).length === 0 && tube.addedReagents.length > 0) {
+    for (const entry of tube.addedReagents) {
+      prevCounts[entry.reagent] = (prevCounts[entry.reagent] ?? 0) + (entry.mode === 'excess' ? 3 : 1);
+    }
+  }
+  const nextCount = (prevCounts[reagent] ?? 0) + (mode === 'excess' ? 3 : 1);
+  prevCounts[reagent] = nextCount;
+
+  // Repeated dropwise additions naturally escalate into excess stoichiometry at >= 3 aliquots
+  const effectiveMode: ReagentAdditionMode =
+    mode === 'excess' || nextCount >= 3 ? 'excess' : 'dropwise';
+  const escalatedNote =
+    mode === 'dropwise' && effectiveMode === 'excess'
+      ? ' (cumulative aliquots reached excess)'
+      : '';
+
+  let precipitates = getTubePrecipitates(tube);
   const newTube: TestTubeState = {
     ...tube,
     fluidVolumeMl: Math.min(10.0, tube.fluidVolumeMl + (mode === 'dropwise' ? 0.8 : 2.5)),
-    addedReagents: [...tube.addedReagents, { reagent, mode }],
+    addedReagents: [...tube.addedReagents, { reagent, mode: effectiveMode }],
+    reagentCounts: prevCounts,
+    precipitates,
     hasEffervescence: false,
     effervescenceGas: undefined,
   };
 
-  let reactionDescription = `Added ${mode === 'dropwise' ? 'dropwise' : 'excess'} ${reagent}`;
+  let reactionDescription = `Added ${effectiveMode === 'dropwise' ? 'dropwise' : 'excess'} ${reagent}${escalatedNote}`;
 
   // 0. BLANK / DISTILLED WATER NEGATIVE CONTROL
   if (tube.cation === 'none') {
-    reactionDescription = `Added ${mode === 'dropwise' ? 'dropwise' : 'excess'} ${reagent} to distilled water blank. No reaction, precipitate, or effervescence observed (Negative Control).`;
+    setTubePrecipitates(newTube, precipitates);
+    reactionDescription = `Added ${effectiveMode === 'dropwise' ? 'dropwise' : 'excess'} ${reagent} to distilled water blank. No reaction, precipitate, or effervescence observed (Negative Control).`;
+    return { updatedTube: newTube, reactionDescription };
+  }
+
+  // 0a. BROWN RING CONFIRMATORY TEST (FeSO4 + conc. H2SO4) for NO3-
+  if (reagent === 'BrownRing') {
+    setTubePrecipitates(newTube, precipitates);
+    if (tube.anion === 'NO3-') {
+      newTube.fluidColorHex = '#78350f';
+      newTube.fluidThreeColor = 0x78350f;
+      reactionDescription =
+        'POSITIVE Brown Ring Test! A distinct dark brown [Fe(H₂O)₅(NO)]²⁺ ring forms at the FeSO₄ / conc. H₂SO₄ junction, confirming nitrate (NO₃⁻).';
+    } else {
+      reactionDescription =
+        'Negative Brown Ring Test: no brown [Fe(H₂O)₅(NO)]²⁺ junction ring formed (rules out NO₃⁻).';
+    }
     return { updatedTube: newTube, reactionDescription };
   }
 
   // 0b. SECONDARY PRECIPITATE DISSOLUTION CYCLES (AgCl + NH4OH, Hydroxides/Carbonates + Dil. HCl)
-  const existingFormula = tube.precipitate?.formula;
+  const hasFormula = (f: string) => precipitates.some((p) => p.formula === f);
 
-  // Curdy white AgCl dissolves completely in NH4OH -> [Ag(NH3)2]+
-  if (existingFormula === 'AgCl' && reagent === 'NH4OH') {
-    newTube.hasPrecipitate = false;
-    newTube.precipitate = null;
-    newTube.fluidColorHex = '#f1f5f9';
-    newTube.fluidThreeColor = 0xf1f5f9;
+  // Curdy white AgCl dissolves completely in NH4OH -> [Ag(NH3)2]+ without erasing insoluble solids like BaSO4
+  if (hasFormula('AgCl') && reagent === 'NH4OH') {
+    precipitates = removePrecipitate(precipitates, 'AgCl');
+    setTubePrecipitates(newTube, precipitates);
+    if (precipitates.length === 0) {
+      newTube.fluidColorHex = '#f1f5f9';
+      newTube.fluidThreeColor = 0xf1f5f9;
+    }
     reactionDescription =
-      'Curdy white AgCl precipitate dissolves completely in NH₄OH forming soluble [Ag(NH₃)₂]⁺ (Confirms Cl⁻)!';
+      precipitates.length > 0
+        ? `Curdy white AgCl dissolves in NH₄OH forming [Ag(NH₃)₂]⁺ while insoluble ${precipitates.map((p) => p.formula).join(', ')} remains!`
+        : 'Curdy white AgCl precipitate dissolves completely in NH₄OH forming soluble [Ag(NH₃)₂]⁺ (Confirms Cl⁻)!';
     return { updatedTube: newTube, reactionDescription };
   }
 
@@ -167,54 +262,57 @@ export function simulateReagentAddition(
     tube.addedReagents.some((r) => r.reagent === 'Dil_HCl' || r.reagent === 'Dil_H2SO4');
 
   // Dil. HCl / Dil. H2SO4 dissolve basic hydroxides & carbonates, while BaSO4, CaSO4, and AgCl remain insoluble
-  if ((reagent === 'Dil_HCl' || reagent === 'Dil_H2SO4') && tube.hasPrecipitate && existingFormula) {
+  if ((reagent === 'Dil_HCl' || reagent === 'Dil_H2SO4') && precipitates.length > 0) {
     const acidLabel = reagent === 'Dil_H2SO4' ? 'Dil. H₂SO₄' : 'Dil. HCl';
-    if (existingFormula === 'BaSO₄' || existingFormula === 'AgCl' || existingFormula === 'CaSO₄') {
-      reactionDescription = `${existingFormula} precipitate remains completely INSOLUBLE in ${acidLabel} (Confirmatory Acid Test).`;
-      return { updatedTube: newTube, reactionDescription };
-    }
-    if (existingFormula === 'BaCO₃' || existingFormula === 'Ag₂CO₃') {
+    const hasInsoluble =
+      hasFormula('BaSO₄') || hasFormula('AgCl') || hasFormula('CaSO₄');
+    const carbonatePpt = precipitates.find(
+      (p) => p.formula === 'BaCO₃' || p.formula === 'Ag₂CO₃'
+    );
+    const hydroxidePpt = precipitates.find((p) => p.formula.includes('(OH)'));
+
+    if (carbonatePpt) {
       newTube.carbonateConsumed = true;
       newTube.hasEffervescence = true;
       newTube.effervescenceGas = 'CO₂↑ (Carbon Dioxide)';
-      if (reagent === 'Dil_H2SO4' && existingFormula === 'BaCO₃') {
-        newTube.hasPrecipitate = true;
-        newTube.precipitate = {
+      precipitates = removePrecipitate(precipitates, carbonatePpt.formula);
+      if (reagent === 'Dil_H2SO4' && carbonatePpt.formula === 'BaCO₃') {
+        precipitates = upsertPrecipitate(precipitates, {
           formula: 'BaSO₄',
           name: 'Barium Sulfate',
           colorHex: '#ffffff',
           threeColor: 0xffffff,
           texture: 'dense',
           dissolvesInExcess: false,
-        };
+        });
+        setTubePrecipitates(newTube, precipitates);
         reactionDescription =
           'BaCO₃ reacts briskly with Dil. H₂SO₄, evolving CO₂↑ gas while converting into insoluble dense white BaSO₄ precipitate!';
       } else {
-        newTube.hasPrecipitate = false;
-        newTube.precipitate = null;
-        reactionDescription = `${existingFormula} dissolves briskly in ${acidLabel} with evolution of CO₂↑ gas!`;
+        setTubePrecipitates(newTube, precipitates);
+        reactionDescription = `${carbonatePpt.formula} dissolves briskly in ${acidLabel} with evolution of CO₂↑ gas!`;
       }
       return { updatedTube: newTube, reactionDescription };
     }
-    if (existingFormula.includes('(OH)')) {
-      newTube.hasPrecipitate = false;
-      newTube.precipitate = null;
+    if (hydroxidePpt) {
+      precipitates = removePrecipitate(precipitates, hydroxidePpt.formula);
       if (reagent === 'Dil_H2SO4' && tube.cation === 'Ca2+') {
-        newTube.hasPrecipitate = true;
-        newTube.precipitate = {
+        precipitates = upsertPrecipitate(precipitates, {
           formula: 'CaSO₄',
           name: 'Calcium Sulfate',
           colorHex: '#f8fafc',
           threeColor: 0xf8fafc,
           texture: 'granular',
           dissolvesInExcess: false,
-        };
+        });
+        setTubePrecipitates(newTube, precipitates);
         newTube.fluidColorHex = '#f8fafc';
         newTube.fluidThreeColor = 0xf8fafc;
         reactionDescription =
           'Ca(OH)₂ neutralizes in Dil. H₂SO₄, leaving a faint white sparingly soluble CaSO₄ precipitate.';
         return { updatedTube: newTube, reactionDescription };
       }
+      setTubePrecipitates(newTube, precipitates);
       const baseColorMap: Partial<Record<CationType, { hex: string; three: number }>> = {
         'Cu2+': { hex: '#1d4ed8', three: 0x1d4ed8 },
         'Fe3+': { hex: '#9a3412', three: 0x9a3412 },
@@ -222,7 +320,16 @@ export function simulateReagentAddition(
       const restored = baseColorMap[tube.cation] || { hex: '#f1f5f9', three: 0xf1f5f9 };
       newTube.fluidColorHex = restored.hex;
       newTube.fluidThreeColor = restored.three;
-      reactionDescription = `${existingFormula} hydroxide precipitate dissolves back into clear acidic aqueous solution upon adding ${acidLabel}.`;
+      reactionDescription =
+        precipitates.length > 0
+          ? `${hydroxidePpt.formula} dissolves in ${acidLabel}, leaving acid-insoluble ${precipitates.map((p) => p.formula).join(', ')}.`
+          : `${hydroxidePpt.formula} hydroxide precipitate dissolves back into clear acidic aqueous solution upon adding ${acidLabel}.`;
+      return { updatedTube: newTube, reactionDescription };
+    }
+    if (hasInsoluble) {
+      setTubePrecipitates(newTube, precipitates);
+      const insolList = precipitates.map((p) => p.formula).join(', ');
+      reactionDescription = `${insolList} precipitate remains completely INSOLUBLE in ${acidLabel} (Confirmatory Acid Test).`;
       return { updatedTube: newTube, reactionDescription };
     }
   }
@@ -241,8 +348,8 @@ export function simulateReagentAddition(
       newTube.carbonateConsumed = true;
       newTube.hasEffervescence = true;
       newTube.effervescenceGas = 'CO₂↑ (Carbon Dioxide)';
-      newTube.hasPrecipitate = false;
-      newTube.precipitate = null;
+      precipitates = [];
+      setTubePrecipitates(newTube, precipitates);
       reactionDescription = `Brisk effervescence with ${acidLabel}! Colorless, odorless CO₂ gas evolves vigorously (CO₃²⁻ + 2H⁺ → CO₂↑ + H₂O), turning lime water milky.`;
       return { updatedTube: newTube, reactionDescription };
     } else if (reagent === 'BaCl2') {
@@ -251,15 +358,15 @@ export function simulateReagentAddition(
           'No BaCO₃ precipitate forms with BaCl₂ because CO₃²⁻ was already neutralized to CO₂↑ by prior acid addition.';
         return { updatedTube: newTube, reactionDescription };
       }
-      newTube.hasPrecipitate = true;
-      newTube.precipitate = {
+      precipitates = upsertPrecipitate(precipitates, {
         formula: 'BaCO₃',
         name: 'Barium Carbonate',
         colorHex: '#ffffff',
         threeColor: 0xffffff,
         texture: 'dense',
         dissolvesInExcess: false,
-      };
+      });
+      setTubePrecipitates(newTube, precipitates);
       reactionDescription = 'Dense white precipitate of BaCO₃ forms, soluble in dilute mineral acids with effervescence.';
     } else if (reagent === 'AgNO3') {
       if (alreadyConsumedCarbonate) {
@@ -267,15 +374,15 @@ export function simulateReagentAddition(
           'No Ag₂CO₃ precipitate forms with AgNO₃ because CO₃²⁻ was already neutralized to CO₂↑ by prior acid addition.';
         return { updatedTube: newTube, reactionDescription };
       }
-      newTube.hasPrecipitate = true;
-      newTube.precipitate = {
+      precipitates = upsertPrecipitate(precipitates, {
         formula: 'Ag₂CO₃',
         name: 'Silver Carbonate',
         colorHex: '#fef08a',
         threeColor: 0xfef08a,
         texture: 'granular',
         dissolvesInExcess: false,
-      };
+      });
+      setTubePrecipitates(newTube, precipitates);
       reactionDescription = 'Pale yellowish-white precipitate of Ag₂CO₃ forms.';
     }
   }
@@ -283,22 +390,21 @@ export function simulateReagentAddition(
   // 2. COPPER (Cu2+)
   if (tube.cation === 'Cu2+') {
     if (reagent === 'NaOH') {
-      newTube.hasPrecipitate = true;
-      newTube.precipitate = {
+      precipitates = upsertPrecipitate(precipitates, {
         formula: 'Cu(OH)₂',
         name: 'Copper(II) Hydroxide',
         colorHex: '#1d4ed8',
         threeColor: 0x1d4ed8,
         texture: 'gelatinous',
         dissolvesInExcess: false,
-      };
+      });
+      setTubePrecipitates(newTube, precipitates);
       newTube.fluidColorHex = '#1e40af';
       newTube.fluidThreeColor = 0x1e40af;
       reactionDescription = 'Forms gelatinous light blue Cu(OH)₂ precipitate, insoluble in excess NaOH.';
     } else if (reagent === 'NH4OH') {
-      if (mode === 'dropwise') {
-        newTube.hasPrecipitate = true;
-        newTube.precipitate = {
+      if (effectiveMode === 'dropwise') {
+        precipitates = upsertPrecipitate(precipitates, {
           formula: 'Cu(OH)₂',
           name: 'Copper(II) Hydroxide',
           colorHex: '#2563eb',
@@ -308,28 +414,32 @@ export function simulateReagentAddition(
           excessProductFormula: '[Cu(NH₃)₄]²⁺',
           excessProductColorHex: '#1e3a8a',
           excessProductName: 'Tetraamminecopper(II) Complex',
-        };
+        });
+        setTubePrecipitates(newTube, precipitates);
         newTube.fluidColorHex = '#1d4ed8';
         newTube.fluidThreeColor = 0x1d4ed8;
         reactionDescription = 'Dropwise NH₄OH yields a light blue Cu(OH)₂ precipitate.';
       } else {
-        // Excess NH4OH dissolves precipitate into deep royal blue complex!
-        newTube.hasPrecipitate = false;
-        newTube.precipitate = null;
+        // Excess NH4OH dissolves Cu(OH)2 into deep royal blue complex without erasing insoluble solids (e.g. BaSO4)
+        precipitates = removePrecipitate(precipitates, 'Cu(OH)₂');
+        setTubePrecipitates(newTube, precipitates);
         newTube.fluidColorHex = '#0c4a6e';
         newTube.fluidThreeColor = 0x0c4a6e;
-        reactionDescription = 'Precipitate completely dissolves in excess NH₄OH forming deep inky azure [Cu(NH₃)₄]²⁺ solution!';
+        reactionDescription =
+          precipitates.length > 0
+            ? `Cu(OH)₂ dissolves in excess NH₄OH forming deep azure [Cu(NH₃)₄]²⁺${escalatedNote}; insoluble ${precipitates.map((p) => p.formula).join(', ')} remains!`
+            : `Precipitate completely dissolves in excess NH₄OH forming deep inky azure [Cu(NH₃)₄]²⁺ solution!${escalatedNote}`;
       }
     } else if (reagent === 'BaCl2' && tube.anion === 'SO4_2-') {
-      newTube.hasPrecipitate = true;
-      newTube.precipitate = {
+      precipitates = upsertPrecipitate(precipitates, {
         formula: 'BaSO₄',
         name: 'Barium Sulfate',
         colorHex: '#ffffff',
         threeColor: 0xffffff,
         texture: 'dense',
         dissolvesInExcess: false,
-      };
+      });
+      setTubePrecipitates(newTube, precipitates);
       reactionDescription = 'White dense BaSO₄ precipitate confirms sulfate (SO₄²⁻) presence.';
     }
   }
@@ -337,15 +447,15 @@ export function simulateReagentAddition(
   // 3. IRON (Fe3+)
   else if (tube.cation === 'Fe3+') {
     if (reagent === 'NaOH' || reagent === 'NH4OH') {
-      newTube.hasPrecipitate = true;
-      newTube.precipitate = {
+      precipitates = upsertPrecipitate(precipitates, {
         formula: 'Fe(OH)₃',
         name: 'Iron(III) Hydroxide',
         colorHex: '#7c2d12',
         threeColor: 0x7c2d12,
         texture: 'gelatinous',
         dissolvesInExcess: false,
-      };
+      });
+      setTubePrecipitates(newTube, precipitates);
       newTube.fluidColorHex = '#9a3412';
       newTube.fluidThreeColor = 0x9a3412;
       reactionDescription = 'Forms characteristic reddish-brown rust precipitate of Fe(OH)₃, insoluble in excess alkali.';
@@ -355,9 +465,8 @@ export function simulateReagentAddition(
   // 4. ALUMINUM (Al3+) - AMPHOTERIC HYDROXIDE & ALUMINATE FORMATION
   else if (tube.cation === 'Al3+') {
     if (reagent === 'NaOH') {
-      if (mode === 'dropwise') {
-        newTube.hasPrecipitate = true;
-        newTube.precipitate = {
+      if (effectiveMode === 'dropwise') {
+        precipitates = upsertPrecipitate(precipitates, {
           formula: 'Al(OH)₃',
           name: 'Aluminum Hydroxide',
           colorHex: '#f1f5f9',
@@ -367,42 +476,42 @@ export function simulateReagentAddition(
           excessProductFormula: '[Al(OH)₄]⁻',
           excessProductColorHex: '#e0f2fe',
           excessProductName: 'Tetrahydroxoaluminate(III) Complex',
-        };
+        });
+        setTubePrecipitates(newTube, precipitates);
         newTube.fluidColorHex = '#f1f5f9';
         newTube.fluidThreeColor = 0xf1f5f9;
         reactionDescription = 'White gelatinous precipitate of Al(OH)₃ forms (Al³⁺ + 3OH⁻ → Al(OH)₃↓).';
       } else {
-        // Excess NaOH dissolves Al(OH)3 completely!
-        newTube.hasPrecipitate = false;
-        newTube.precipitate = null;
+        // Excess NaOH dissolves Al(OH)3 while preserving insoluble co-precipitates
+        precipitates = removePrecipitate(precipitates, 'Al(OH)₃');
+        setTubePrecipitates(newTube, precipitates);
         newTube.fluidColorHex = '#e0f2fe';
         newTube.fluidThreeColor = 0xe0f2fe;
-        reactionDescription = 'Gelatinous precipitate completely dissolves in excess NaOH forming soluble [Al(OH)₄]⁻ (Amphoteric Property)!';
+        reactionDescription = `Gelatinous precipitate completely dissolves in excess NaOH forming soluble [Al(OH)₄]⁻ (Amphoteric Property)!${escalatedNote}`;
       }
     } else if (reagent === 'NH4OH') {
-      newTube.hasPrecipitate = true;
-      newTube.precipitate = {
+      precipitates = upsertPrecipitate(precipitates, {
         formula: 'Al(OH)₃',
         name: 'Aluminum Hydroxide',
         colorHex: '#f1f5f9',
         threeColor: 0xf1f5f9,
         texture: 'gelatinous',
         dissolvesInExcess: false,
-      };
+      });
+      setTubePrecipitates(newTube, precipitates);
       newTube.fluidColorHex = '#f1f5f9';
       newTube.fluidThreeColor = 0xf1f5f9;
-      reactionDescription = mode === 'dropwise'
+      reactionDescription = effectiveMode === 'dropwise'
         ? 'Dropwise NH₄OH produces white gelatinous Al(OH)₃ precipitate.'
-        : 'Al(OH)₃ remains INSOLUBLE in excess NH₄OH (crucial diagnostic distinction from Zn²⁺).';
+        : `Al(OH)₃ remains INSOLUBLE in excess NH₄OH (crucial diagnostic distinction from Zn²⁺).${escalatedNote}`;
     }
   }
 
   // 5. ZINC (Zn2+) - AMPHOTERIC ZINCATE & TETRAAMMINE COMPLEX
   else if (tube.cation === 'Zn2+') {
     if (reagent === 'NaOH') {
-      if (mode === 'dropwise') {
-        newTube.hasPrecipitate = true;
-        newTube.precipitate = {
+      if (effectiveMode === 'dropwise') {
+        precipitates = upsertPrecipitate(precipitates, {
           formula: 'Zn(OH)₂',
           name: 'Zinc Hydroxide',
           colorHex: '#f8fafc',
@@ -412,22 +521,21 @@ export function simulateReagentAddition(
           excessProductFormula: '[Zn(OH)₄]²⁻',
           excessProductColorHex: '#f1f5f9',
           excessProductName: 'Sodium Zincate Complex',
-        };
+        });
+        setTubePrecipitates(newTube, precipitates);
         newTube.fluidColorHex = '#f8fafc';
         newTube.fluidThreeColor = 0xf8fafc;
         reactionDescription = 'White gelatinous Zn(OH)₂ precipitate forms (Zn²⁺ + 2OH⁻ → Zn(OH)₂↓).';
       } else {
-        // Excess NaOH dissolves Zn(OH)2
-        newTube.hasPrecipitate = false;
-        newTube.precipitate = null;
+        precipitates = removePrecipitate(precipitates, 'Zn(OH)₂');
+        setTubePrecipitates(newTube, precipitates);
         newTube.fluidColorHex = '#f1f5f9';
         newTube.fluidThreeColor = 0xf1f5f9;
-        reactionDescription = 'Precipitate dissolves readily in excess NaOH forming colorless sodium zincate [Zn(OH)₄]²⁻ (Amphoteric Property)!';
+        reactionDescription = `Precipitate dissolves readily in excess NaOH forming colorless sodium zincate [Zn(OH)₄]²⁻ (Amphoteric Property)!${escalatedNote}`;
       }
     } else if (reagent === 'NH4OH') {
-      if (mode === 'dropwise') {
-        newTube.hasPrecipitate = true;
-        newTube.precipitate = {
+      if (effectiveMode === 'dropwise') {
+        precipitates = upsertPrecipitate(precipitates, {
           formula: 'Zn(OH)₂',
           name: 'Zinc Hydroxide',
           colorHex: '#f8fafc',
@@ -437,15 +545,15 @@ export function simulateReagentAddition(
           excessProductFormula: '[Zn(NH₃)₄]²⁺',
           excessProductColorHex: '#f8fafc',
           excessProductName: 'Tetraamminezinc(II) Complex',
-        };
+        });
+        setTubePrecipitates(newTube, precipitates);
         reactionDescription = 'Dropwise NH₄OH yields white gelatinous Zn(OH)₂ precipitate.';
       } else {
-        // Excess NH4OH dissolves Zn(OH)2 into tetraamminezinc(II)
-        newTube.hasPrecipitate = false;
-        newTube.precipitate = null;
+        precipitates = removePrecipitate(precipitates, 'Zn(OH)₂');
+        setTubePrecipitates(newTube, precipitates);
         newTube.fluidColorHex = '#f8fafc';
         newTube.fluidThreeColor = 0xf8fafc;
-        reactionDescription = 'Precipitate dissolves completely in excess NH₄OH forming clear tetraamminezinc(II) [Zn(NH₃)₄]²⁺!';
+        reactionDescription = `Precipitate dissolves completely in excess NH₄OH forming clear tetraamminezinc(II) [Zn(NH₃)₄]²⁺!${escalatedNote}`;
       }
     }
   }
@@ -453,26 +561,26 @@ export function simulateReagentAddition(
   // 6. CALCIUM (Ca2+)
   else if (tube.cation === 'Ca2+') {
     if (reagent === 'NaOH') {
-      newTube.hasPrecipitate = true;
-      newTube.precipitate = {
+      precipitates = upsertPrecipitate(precipitates, {
         formula: 'Ca(OH)₂',
         name: 'Calcium Hydroxide',
         colorHex: '#ffffff',
         threeColor: 0xffffff,
         texture: 'granular',
         dissolvesInExcess: false,
-      };
+      });
+      setTubePrecipitates(newTube, precipitates);
       reactionDescription = 'White granular precipitate of Ca(OH)₂ forms (sparingly soluble in excess alkali).';
     } else if (reagent === 'Dil_H2SO4') {
-      newTube.hasPrecipitate = true;
-      newTube.precipitate = {
+      precipitates = upsertPrecipitate(precipitates, {
         formula: 'CaSO₄',
         name: 'Calcium Sulfate',
         colorHex: '#f8fafc',
         threeColor: 0xf8fafc,
         texture: 'granular',
         dissolvesInExcess: false,
-      };
+      });
+      setTubePrecipitates(newTube, precipitates);
       newTube.fluidColorHex = '#f8fafc';
       newTube.fluidThreeColor = 0xf8fafc;
       reactionDescription = 'Faint white precipitate of sparingly soluble CaSO₄ forms with Dil. H₂SO₄ (Ca²⁺ + SO₄²⁻ → CaSO₄↓).';
@@ -491,28 +599,28 @@ export function simulateReagentAddition(
   // 8. BARIUM (Ba2+)
   else if (tube.cation === 'Ba2+') {
     if (reagent === 'Dil_H2SO4') {
-      newTube.hasPrecipitate = true;
-      newTube.precipitate = {
+      precipitates = upsertPrecipitate(precipitates, {
         formula: 'BaSO₄',
         name: 'Barium Sulfate',
         colorHex: '#ffffff',
         threeColor: 0xffffff,
         texture: 'dense',
         dissolvesInExcess: false,
-      };
+      });
+      setTubePrecipitates(newTube, precipitates);
       newTube.fluidColorHex = '#f8fafc';
       newTube.fluidThreeColor = 0xf8fafc;
       reactionDescription = 'Immediate dense white BaSO₄ precipitate forms with Dil. H₂SO₄ (Ba²⁺ + SO₄²⁻ → BaSO₄↓), insoluble in dilute mineral acids.';
     } else if (reagent === 'BaCl2' && tube.anion === 'SO4_2-') {
-      newTube.hasPrecipitate = true;
-      newTube.precipitate = {
+      precipitates = upsertPrecipitate(precipitates, {
         formula: 'BaSO₄',
         name: 'Barium Sulfate',
         colorHex: '#ffffff',
         threeColor: 0xffffff,
         texture: 'dense',
         dissolvesInExcess: false,
-      };
+      });
+      setTubePrecipitates(newTube, precipitates);
       newTube.fluidColorHex = '#f8fafc';
       newTube.fluidThreeColor = 0xf8fafc;
       reactionDescription = 'Heavy dense white BaSO₄ precipitate forms immediately, insoluble in dilute HCl.';
@@ -520,24 +628,23 @@ export function simulateReagentAddition(
   }
 
   // 9. ANION CONFIRMATORY REACTIONS (Sulfate & Chloride)
-  if (tube.anion === 'SO4_2-' && reagent === 'BaCl2' && !newTube.hasPrecipitate) {
-    newTube.hasPrecipitate = true;
-    newTube.precipitate = {
+  if (tube.anion === 'SO4_2-' && reagent === 'BaCl2' && !precipitates.some((p) => p.formula === 'BaSO₄')) {
+    precipitates = upsertPrecipitate(precipitates, {
       formula: 'BaSO₄',
       name: 'Barium Sulfate',
       colorHex: '#ffffff',
       threeColor: 0xffffff,
       texture: 'dense',
       dissolvesInExcess: false,
-    };
+    });
+    setTubePrecipitates(newTube, precipitates);
     newTube.fluidColorHex = '#f8fafc';
     newTube.fluidThreeColor = 0xf8fafc;
     reactionDescription = 'Dense white BaSO₄ precipitate confirms presence of sulfate (SO₄²⁻) ions.';
   }
 
   if (tube.anion === 'Cl-' && reagent === 'AgNO3') {
-    newTube.hasPrecipitate = true;
-    newTube.precipitate = {
+    precipitates = upsertPrecipitate(precipitates, {
       formula: 'AgCl',
       name: 'Silver Chloride',
       colorHex: '#f8fafc',
@@ -546,11 +653,14 @@ export function simulateReagentAddition(
       dissolvesInExcess: true,
       excessProductFormula: '[Ag(NH₃)₂]⁺',
       excessProductName: 'Diamminesilver(I) Complex',
-    };
+    });
+    setTubePrecipitates(newTube, precipitates);
     newTube.fluidColorHex = '#e2e8f0';
     newTube.fluidThreeColor = 0xe2e8f0;
     reactionDescription = 'Curdy white AgCl precipitate forms, soluble in NH₄OH forming [Ag(NH₃)₂]⁺.';
   }
+
+  setTubePrecipitates(newTube, precipitates);
 
   if (tube.anion === 'NO3-' && (reagent === 'BaCl2' || reagent === 'AgNO3')) {
     reactionDescription = `No precipitate with ${reagent === 'BaCl2' ? 'BaCl₂' : 'AgNO₃'} (Nitrates are completely water-soluble; confirm via Brown Ring test).`;
@@ -702,6 +812,18 @@ export const SALT_PRESETS: SaltPreset[] = [
     description: 'Evolves pungent NH₃↑ gas with NaOH; forms curdy white AgCl with AgNO₃.',
   },
   {
+    id: 'nano3',
+    name: 'Sodium Nitrate',
+    formula: 'NaNO₃',
+    cation: 'Na+',
+    anion: 'NO3-',
+    fluidColorHex: '#f1f5f9',
+    fluidThreeColor: 0xf1f5f9,
+    flameColorName: 'Intense Golden Yellow',
+    wavelengthNm: 589.0,
+    description: 'Soluble nitrate salt (no BaCl₂/AgNO₃ precipitate); confirm NO₃⁻ via the Brown Ring test (FeSO₄ + conc. H₂SO₄).',
+  },
+  {
     id: 'blank',
     name: 'Distilled Water (Negative Control)',
     formula: 'H₂O',
@@ -823,7 +945,8 @@ export function buildSaltVerificationLedger(
       r.reagent === 'BaCl2' ||
       r.reagent === 'AgNO3' ||
       r.reagent === 'Dil_HCl' ||
-      r.reagent === 'Dil_H2SO4'
+      r.reagent === 'Dil_H2SO4' ||
+      r.reagent === 'BrownRing'
   );
 
   const flameProfile = FLAME_EMISSIONS[tube.cation] || FLAME_EMISSIONS['none'];
@@ -906,13 +1029,14 @@ export const INITIAL_SALT_LEDGER = buildSaltVerificationLedger(INITIAL_TEST_TUBE
 /**
  * Reagents and Matrix Table data matching design reference
  */
-export const SOLUBILITY_MATRIX_REAGENTS = ['NaOH', 'NH₄OH', 'Dil. HCl', 'BaCl₂', 'AgNO₃'];
-export const SOLUBILITY_MATRIX_IONS = ['Cu²⁺', 'Fe³⁺', 'Al³⁺', 'Zn²⁺', 'Ba²⁺', 'Cl⁻', 'SO₄²⁻', 'CO₃²⁻'];
+export const SOLUBILITY_MATRIX_REAGENTS = ['NaOH', 'NH₄OH', 'Dil. HCl', 'Dil. H₂SO₄', 'BaCl₂', 'AgNO₃'];
+export const SOLUBILITY_MATRIX_IONS = ['Cu²⁺', 'Fe³⁺', 'Al³⁺', 'Zn²⁺', 'Ca²⁺', 'Ba²⁺', 'Na⁺', 'K⁺', 'NH₄⁺', 'Cl⁻', 'SO₄²⁻', 'CO₃²⁻', 'NO₃⁻'];
 
 export const MATRIX_CELLS: Record<string, Record<string, '✓' | '-'>> = {
-  NaOH: { 'Cu²⁺': '✓', 'Fe³⁺': '✓', 'Al³⁺': '✓', 'Zn²⁺': '✓', 'Ba²⁺': '-', 'Cl⁻': '-', 'SO₄²⁻': '-', 'CO₃²⁻': '-' },
-  'NH₄OH': { 'Cu²⁺': '✓', 'Fe³⁺': '✓', 'Al³⁺': '✓', 'Zn²⁺': '✓', 'Ba²⁺': '-', 'Cl⁻': '-', 'SO₄²⁻': '-', 'CO₃²⁻': '-' },
-  'Dil. HCl': { 'Cu²⁺': '-', 'Fe³⁺': '-', 'Al³⁺': '-', 'Zn²⁺': '-', 'Ba²⁺': '-', 'Cl⁻': '-', 'SO₄²⁻': '-', 'CO₃²⁻': '✓' },
-  'BaCl₂': { 'Cu²⁺': '-', 'Fe³⁺': '-', 'Al³⁺': '-', 'Zn²⁺': '-', 'Ba²⁺': '-', 'Cl⁻': '-', 'SO₄²⁻': '✓', 'CO₃²⁻': '✓' },
-  'AgNO₃': { 'Cu²⁺': '-', 'Fe³⁺': '-', 'Al³⁺': '-', 'Zn²⁺': '-', 'Ba²⁺': '-', 'Cl⁻': '✓', 'SO₄²⁻': '-', 'CO₃²⁻': '✓' },
+  NaOH: { 'Cu²⁺': '✓', 'Fe³⁺': '✓', 'Al³⁺': '✓', 'Zn²⁺': '✓', 'Ca²⁺': '✓', 'Ba²⁺': '-', 'Na⁺': '-', 'K⁺': '-', 'NH₄⁺': '✓', 'Cl⁻': '-', 'SO₄²⁻': '-', 'CO₃²⁻': '-', 'NO₃⁻': '-' },
+  'NH₄OH': { 'Cu²⁺': '✓', 'Fe³⁺': '✓', 'Al³⁺': '✓', 'Zn²⁺': '✓', 'Ca²⁺': '-', 'Ba²⁺': '-', 'Na⁺': '-', 'K⁺': '-', 'NH₄⁺': '-', 'Cl⁻': '-', 'SO₄²⁻': '-', 'CO₃²⁻': '-', 'NO₃⁻': '-' },
+  'Dil. HCl': { 'Cu²⁺': '-', 'Fe³⁺': '-', 'Al³⁺': '-', 'Zn²⁺': '-', 'Ca²⁺': '-', 'Ba²⁺': '-', 'Na⁺': '-', 'K⁺': '-', 'NH₄⁺': '-', 'Cl⁻': '-', 'SO₄²⁻': '-', 'CO₃²⁻': '✓', 'NO₃⁻': '-' },
+  'Dil. H₂SO₄': { 'Cu²⁺': '-', 'Fe³⁺': '-', 'Al³⁺': '-', 'Zn²⁺': '-', 'Ca²⁺': '✓', 'Ba²⁺': '✓', 'Na⁺': '-', 'K⁺': '-', 'NH₄⁺': '-', 'Cl⁻': '-', 'SO₄²⁻': '-', 'CO₃²⁻': '✓', 'NO₃⁻': '-' },
+  'BaCl₂': { 'Cu²⁺': '-', 'Fe³⁺': '-', 'Al³⁺': '-', 'Zn²⁺': '-', 'Ca²⁺': '-', 'Ba²⁺': '-', 'Na⁺': '-', 'K⁺': '-', 'NH₄⁺': '-', 'Cl⁻': '-', 'SO₄²⁻': '✓', 'CO₃²⁻': '✓', 'NO₃⁻': '-' },
+  'AgNO₃': { 'Cu²⁺': '-', 'Fe³⁺': '-', 'Al³⁺': '-', 'Zn²⁺': '-', 'Ca²⁺': '-', 'Ba²⁺': '-', 'Na⁺': '-', 'K⁺': '-', 'NH₄⁺': '-', 'Cl⁻': '✓', 'SO₄²⁻': '-', 'CO₃²⁻': '✓', 'NO₃⁻': '-' },
 };

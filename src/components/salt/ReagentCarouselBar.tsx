@@ -26,6 +26,7 @@ const REAGENTS: Array<{ id: ReagentType; label: string }> = [
   { id: 'Dil_H2SO4', label: 'Dil. H₂SO₄' },
   { id: 'BaCl2', label: 'BaCl₂' },
   { id: 'AgNO3', label: 'AgNO₃' },
+  { id: 'BrownRing', label: 'Brown Ring' },
 ];
 
 export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
