@@ -320,6 +320,12 @@ export const apiClient = {
     });
   },
 
+  getAiStatus(): Promise<{ online: boolean }> {
+    return requestJson<{ online: boolean }>('/api/ai/status', {
+      method: 'GET',
+    });
+  },
+
   askLabCopilot(input: CopilotRequestPayload): Promise<CopilotResponsePayload> {
     return requestJson<CopilotResponsePayload>('/api/ai/copilot', {
       method: 'POST',

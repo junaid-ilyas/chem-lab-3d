@@ -11,6 +11,7 @@ import { diagnoseBenchState } from './copilotDiagnostics';
 import {
   applyExamSafeGuard,
   askSocraticCopilot,
+  checkGeminiApiOnline,
   enforceExamSafeWorkflow,
   parseLaunchWorkflowIntent,
 } from './copilotService';
@@ -486,6 +487,19 @@ test('Exam Safe Mode locks out preset tampering and cross-lab workflows while al
     assert.equal(tamperRes.examSafeMode, true);
     assert.equal(tamperRes.proposedWorkflow, undefined);
     assert.match(tamperRes.reply, /Exam Safe Mode/i);
+  } finally {
+    if (previousKey !== undefined) {
+      process.env.GEMINI_API_KEY = previousKey;
+    }
+  }
+});
+
+test('checkGeminiApiOnline returns false when GEMINI_API_KEY is unset', async () => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  try {
+    const online = await checkGeminiApiOnline();
+    assert.equal(online, false);
   } finally {
     if (previousKey !== undefined) {
       process.env.GEMINI_API_KEY = previousKey;

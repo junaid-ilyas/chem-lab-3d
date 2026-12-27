@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { postCopilot, postEvaluateTitration } from '../controllers/aiController';
+import { getAiStatus, postCopilot, postEvaluateTitration } from '../controllers/aiController';
 import { asyncHandler } from '../middleware/errorHandler';
 import { createRateLimiter } from '../middleware/rateLimit';
 
@@ -17,5 +17,6 @@ const aiCopilotRateLimiter = createRateLimiter({
   message: 'Too many AI Copilot requests. Please wait a few minutes and try again.',
 });
 
+aiRouter.get('/status', asyncHandler(getAiStatus));
 aiRouter.post('/evaluate-titration', aiEvaluationRateLimiter, asyncHandler(postEvaluateTitration));
 aiRouter.post('/copilot', aiCopilotRateLimiter, asyncHandler(postCopilot));

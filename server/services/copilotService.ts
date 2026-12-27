@@ -13,6 +13,68 @@ import { getKnowledgeCardForPrompt } from '../knowledge/labKnowledgeCards';
 import { diagnoseBenchState } from './copilotDiagnostics';
 
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_STATUS_TTL_MS = 60_000;
+const GEMINI_STATUS_TIMEOUT_MS = 4_000;
+
+let cachedGeminiStatus: {
+  apiKey: string;
+  online: boolean;
+  checkedAt: number;
+} | null = null;
+
+function setCachedGeminiStatus(apiKey: string, online: boolean): void {
+  cachedGeminiStatus = {
+    apiKey,
+    online,
+    checkedAt: Date.now(),
+  };
+}
+
+/**
+ * Verifies whether GEMINI_API_KEY is present and accepted by the Gemini API.
+ * Uses a lightweight model metadata lookup (0 tokens) with a 60-second cache.
+ */
+export async function checkGeminiApiOnline(): Promise<boolean> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    cachedGeminiStatus = null;
+    return false;
+  }
+
+  if (
+    cachedGeminiStatus &&
+    cachedGeminiStatus.apiKey === apiKey &&
+    Date.now() - cachedGeminiStatus.checkedAt < GEMINI_STATUS_TTL_MS
+  ) {
+    return cachedGeminiStatus.online;
+  }
+
+  const ai = createGeminiClient();
+  if (!ai) {
+    setCachedGeminiStatus(apiKey, false);
+    return false;
+  }
+
+  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+
+  try {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Gemini status check timed out')), GEMINI_STATUS_TIMEOUT_MS);
+    });
+
+    try {
+      await Promise.race([ai.models.get({ model }), timeoutPromise]);
+      setCachedGeminiStatus(apiKey, true);
+      return true;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  } catch {
+    setCachedGeminiStatus(apiKey, false);
+    return false;
+  }
+}
 
 const GeminiCopilotPayloadSchema = z.object({
   reply: z.string().trim().min(1).max(2000),
@@ -976,6 +1038,11 @@ export async function askSocraticCopilot(
       hideAnswers
     );
 
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (apiKey) {
+      setCachedGeminiStatus(apiKey, true);
+    }
+
     return {
       reply: reply || buildOfflineSocraticResponse(input).reply,
       followUpPrompts:
@@ -988,6 +1055,10 @@ export async function askSocraticCopilot(
       proposedWorkflow: safeWorkflow,
     };
   } catch (error: unknown) {
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (apiKey) {
+      setCachedGeminiStatus(apiKey, false);
+    }
     console.error(
       '[ChemLab 3D] Gemini copilot failed; falling back to offline Socratic guidance:',
       error

@@ -232,8 +232,29 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isAiOnline, setIsAiOnline] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    let cancelled = false;
+    apiClient
+      .getAiStatus()
+      .then((res) => {
+        if (!cancelled) {
+          setIsAiOnline(Boolean(res.online));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setIsAiOnline(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     setMessages(loadStoredMessages(experiment));
@@ -306,6 +327,8 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
         history: historyPayload.length > 0 ? historyPayload : undefined,
       });
 
+      setIsAiOnline(res.source === 'gemini');
+
       const assistantEntry: ChatEntry = {
         id: `assistant-${Date.now()}`,
         role: 'assistant',
@@ -370,7 +393,7 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
       <header className="px-5 pt-4 pb-3.5 bg-[#141416] text-[#f5f2e9] shrink-0">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <Sparkles
                 className="w-4 h-4 text-[#d94813] shrink-0"
                 strokeWidth={2.25}
@@ -379,6 +402,18 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
               <h2 className="text-[15px] font-semibold tracking-[-0.015em] leading-tight truncate">
                 Socratic Lab Copilot
               </h2>
+              {isAiOnline && (
+                <span
+                  data-testid="copilot-online-indicator"
+                  className="inline-flex items-center gap-1.5 ps-2 pe-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[11px] font-medium shrink-0 [box-shadow:0_0_0_1px_oklch(0.70_0.17_162/0.32)] border border-transparent"
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                  Online
+                </span>
+              )}
             </div>
             <p className="text-[12.5px] text-neutral-400 mt-1 truncate">
               {EXPERIMENT_TITLES[experiment]}
