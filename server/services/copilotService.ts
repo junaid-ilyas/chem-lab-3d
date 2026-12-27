@@ -578,9 +578,12 @@ GUIDED PRACTICE MODE:
 
   return `You are a Socratic Undergraduate Chemistry Laboratory Instructor assisting a student at a 3D virtual lab bench (${experimentLabel}).
 
-Teaching Style:
-- Keep responses concise (2-4 sentences), technically rigorous, and encouraging.
-- Use Socratic pedagogy: reference the student's actual live telemetry or active bench alerts, explain one targeted concept or check, then end with 1 clear guiding question.
+Teaching Style & Readability:
+- Structure every reply so a student can scan it in 3 seconds — never output a dense wall of text.
+- Format "reply" using short, digestible blocks separated by newlines:
+  1. Optional 1-sentence context line referencing the student's live bench state.
+  2. 2-3 concise bullet points starting with "- " highlighting the key principle, observation, or check (keep each bullet under 18 words).
+  3. A final blank line followed by 1 clear Socratic guiding question ending in "?".
 - Never overwhelm the student with a full solution walkthrough in a single turn.
 - Ground your guidance ONLY in the static laboratory knowledge card and live bench telemetry below.
 ${examSafeClause}
@@ -592,7 +595,7 @@ ${alertsSection}
 Output format:
 Return ONLY valid JSON with these exact keys:
 {
-  "reply": "Your concise Socratic response ending with a guiding question",
+  "reply": "Short context line\\n- Key point 1\\n- Key point 2\\n\\nYour single guiding question?",
   "followUpPrompts": ["Short follow-up question 1", "Short follow-up question 2", "Short follow-up question 3"]
 }
 Optionally include "proposedWorkflow" ONLY when the student asks to set up, build, or launch an experiment from scratch.`;
@@ -644,8 +647,10 @@ function buildWorkflowOfflineReply(
   const expName = EXPERIMENT_LABELS[plan.targetExperiment];
   if (plan.examSafeAssemblyOnly) {
     const reply =
-      `Exam Safe Mode is active, so I prepared a rig-assembly workflow that mounts each required 3D apparatus piece in valid dependency order without resetting or altering your unknown sample. ` +
-      `Click "Build Rig & Start" below to watch the pieces snap into place—once assembled, which diagnostic observation will you record first?`;
+      `Exam Safe Mode is active — I prepared an assembly-only workflow:\n` +
+      `- Mounts each required 3D apparatus piece in valid dependency order\n` +
+      `- Preserves your unknown exam sample without resetting or swapping presets\n\n` +
+      `Once the rig is assembled, which diagnostic observation will you record first?`;
     return {
       reply,
       followUpPrompts: [
@@ -661,18 +666,19 @@ function buildWorkflowOfflineReply(
 
   const guidingByLab: Record<CopilotExperiment, string> = {
     titration:
-      'Once the bench is ready, what indicator transition or pH trend will tell you it is time to switch from fast delivery to dropwise precision?',
+      'Once the bench is ready, what indicator transition or pH trend tells you to switch from fast delivery to dropwise precision?',
     salt:
-      'Once the Bunsen burner is roaring blue and the rack is ready, how will you pair your flame observation with wet confirmatory tests to isolate both ions?',
+      'Once the Bunsen burner is roaring blue and the rack is ready, how will you pair your flame test with wet confirmatory tests?',
     crystallization:
-      'Once heating begins, how will you judge whether you have used the minimum volume of hot solvent before moving to hot filtration?',
+      'Once heating begins, how will you judge whether you have used the minimum volume of hot solvent before hot filtration?',
     distillation:
-      'Once boiling chips are in, cooling water is flowing, and the mantle warms the pot, what will the still-head thermometer show as the first fraction reaches the condenser?',
+      'Once boiling chips are in and cooling water is flowing, what will the still-head thermometer show as the first fraction arrives?',
   };
 
   const reply =
-    `I have prepared a launch plan for ${expName}: ${plan.summary} ` +
-    `Choose "Build Rig & Start" to watch the 3D apparatus assemble step-by-step, or "Just Start (Pre-Assembled)" to jump right in. ` +
+    `Launch plan ready for ${expName}:\n` +
+    `- **Build Rig & Start:** Watch each 3D apparatus piece assemble step-by-step, then apply the setup\n` +
+    `- **Just Start:** Jump straight into a pre-assembled bench with the configuration applied\n\n` +
     guidingByLab[plan.targetExperiment];
 
   const followUpByLab: Record<CopilotExperiment, string[]> = {

@@ -184,6 +184,224 @@ function formatChemistryText(text: string): React.ReactNode {
   });
 }
 
+function formatInlineChemistryAndBold(text: string): React.ReactNode {
+  const boldSegments = text.split(/(\*\*[^*]+\*\*)/g);
+  return boldSegments.map((seg, i) => {
+    if (seg.startsWith('**') && seg.endsWith('**') && seg.length > 4) {
+      return (
+        <strong key={`b-${i}`} className="font-semibold text-[#141416]">
+          {formatChemistryText(seg.slice(2, -2))}
+        </strong>
+      );
+    }
+    return <React.Fragment key={`r-${i}`}>{formatChemistryText(seg)}</React.Fragment>;
+  });
+}
+
+function renderListItemText(text: string): React.ReactNode {
+  if (!text.startsWith('**')) {
+    const colonIdx = text.indexOf(':');
+    if (colonIdx > 1 && colonIdx <= 34) {
+      const label = text.slice(0, colonIdx + 1);
+      const rest = text.slice(colonIdx + 1);
+      return (
+        <>
+          <strong className="font-semibold text-[#141416]">{formatChemistryText(label)}</strong>
+          {formatInlineChemistryAndBold(rest)}
+        </>
+      );
+    }
+  }
+  return formatInlineChemistryAndBold(text);
+}
+
+/**
+ * Renders assistant replies as scannable structured blocks:
+ * - Bullet/numbered lists become semantic <ul>/<ol> with crisp vermilion markers
+ * - Multi-sentence prose is split into scannable bullet points + a highlighted guiding question
+ */
+function renderStructuredAssistantReply(content: string): React.ReactNode {
+  const rawLines = content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  const hasExplicitList = rawLines.some((line) => /^(?:[-*•]\s+|\d+\.\s+)/.test(line));
+
+  if (hasExplicitList) {
+    type Block =
+      | { type: 'paragraph'; text: string }
+      | { type: 'ul'; items: string[] }
+      | { type: 'ol'; items: string[] };
+
+    const blocks: Block[] = [];
+    for (const line of rawLines) {
+      const ulMatch = line.match(/^[-*•]\s+(.+)$/);
+      const olMatch = line.match(/^\d+\.\s+(.+)$/);
+      if (ulMatch) {
+        const last = blocks[blocks.length - 1];
+        if (last && last.type === 'ul') {
+          last.items.push(ulMatch[1].trim());
+        } else {
+          blocks.push({ type: 'ul', items: [ulMatch[1].trim()] });
+        }
+      } else if (olMatch) {
+        const last = blocks[blocks.length - 1];
+        if (last && last.type === 'ol') {
+          last.items.push(olMatch[1].trim());
+        } else {
+          blocks.push({ type: 'ol', items: [olMatch[1].trim()] });
+        }
+      } else {
+        blocks.push({ type: 'paragraph', text: line });
+      }
+    }
+
+    let guidingQuestion: string | null = null;
+    const lastBlock = blocks[blocks.length - 1];
+    if (
+      blocks.length > 1 &&
+      lastBlock &&
+      lastBlock.type === 'paragraph' &&
+      lastBlock.text.endsWith('?')
+    ) {
+      guidingQuestion = lastBlock.text;
+      blocks.pop();
+    }
+
+    return (
+      <div className="space-y-2.5 text-[13.5px] leading-[1.55] text-[#141416]">
+        {blocks.map((block, idx) => {
+          if (block.type === 'ul') {
+            return (
+              <ul key={`ul-${idx}`} className="space-y-1.5 ps-0.5">
+                {block.items.map((item, itemIdx) => (
+                  <li key={itemIdx} className="flex items-start gap-2">
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-[#d94813] shrink-0 mt-[7px]"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 text-neutral-800">{renderListItemText(item)}</span>
+                  </li>
+                ))}
+              </ul>
+            );
+          }
+          if (block.type === 'ol') {
+            return (
+              <ol key={`ol-${idx}`} className="space-y-1.5">
+                {block.items.map((item, itemIdx) => (
+                  <li key={itemIdx} className="flex items-start gap-2">
+                    <span className="text-[12px] font-semibold tabular-nums text-[#b83b0e] shrink-0 mt-[1px] min-w-[16px]">
+                      {itemIdx + 1}.
+                    </span>
+                    <span className="min-w-0 text-neutral-800">{renderListItemText(item)}</span>
+                  </li>
+                ))}
+              </ol>
+            );
+          }
+          return (
+            <p
+              key={`p-${idx}`}
+              className={idx === 0 ? 'font-medium text-[#141416]' : 'text-neutral-800'}
+            >
+              {formatInlineChemistryAndBold(block.text)}
+            </p>
+          );
+        })}
+
+        {guidingQuestion && (
+          <div className="rounded-xl bg-[#f1ece0] px-3 py-2 text-[13px] leading-[1.5] text-[#141416] border-l-2 border-[#d94813]">
+            {formatInlineChemistryAndBold(guidingQuestion)}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Fallback for prose-only replies: split into scannable bullet points + highlighted final question
+  const sentences = content
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(/(?<=[.!?])\s+(?=[A-Z0-9"'])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (sentences.length <= 1) {
+    return (
+      <p className="text-[13.5px] leading-[1.6] text-[#141416]">
+        {formatInlineChemistryAndBold(content)}
+      </p>
+    );
+  }
+
+  const lastSentence = sentences[sentences.length - 1];
+  const hasTrailingQuestion = lastSentence.endsWith('?');
+  const bodySentences = hasTrailingQuestion ? sentences.slice(0, -1) : sentences;
+
+  return (
+    <div className="space-y-2.5 text-[13.5px] leading-[1.55] text-[#141416]">
+      {bodySentences.length === 1 ? (
+        <p className="text-neutral-800">{formatInlineChemistryAndBold(bodySentences[0])}</p>
+      ) : (
+        <ul className="space-y-1.5 ps-0.5">
+          {bodySentences.map((sentence, idx) => (
+            <li key={idx} className="flex items-start gap-2">
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-[#d94813] shrink-0 mt-[7px]"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 text-neutral-800">
+                {formatInlineChemistryAndBold(sentence)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {hasTrailingQuestion && (
+        <div className="rounded-xl bg-[#f1ece0] px-3 py-2 text-[13px] leading-[1.5] text-[#141416] border-l-2 border-[#d94813]">
+          {formatInlineChemistryAndBold(lastSentence)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function renderWorkflowSteps(summary: string): React.ReactNode {
+  const cleaned = summary.replace(/\.$/, '');
+  const parts = cleaned
+    .split(/,\s*(?:and\s+)?|\s+and\s+/i)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 2);
+
+  if (parts.length < 2) {
+    return (
+      <p className="text-[12.5px] text-neutral-800 leading-snug">
+        {formatChemistryText(summary)}
+      </p>
+    );
+  }
+
+  return (
+    <ul className="space-y-1 text-[12.5px] text-neutral-800 leading-snug">
+      {parts.map((step, idx) => {
+        const capitalized = step.charAt(0).toUpperCase() + step.slice(1);
+        return (
+          <li key={idx} className="flex items-start gap-2">
+            <span
+              className="w-1.5 h-1.5 rounded-full bg-[#141416]/45 shrink-0 mt-[6px]"
+              aria-hidden="true"
+            />
+            <span>{formatChemistryText(capitalized)}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function getAlertStyles(severity: BenchAlert['severity']): {
   surfaceClass: string;
   iconClass: string;
@@ -632,13 +850,11 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
                   </div>
                 )}
 
-                {/* Assistant response surface (outer radius 16px, p-3.5 -> inner card radius 10px) */}
+                {/* Assistant response surface (outer radius 16px, p-4 -> inner card radius 12px) */}
                 <div
                   className={`w-full rounded-2xl bg-[#faf8f2] text-[#141416] p-4 border border-transparent ${ELEVATED_SURFACE_SHADOW} space-y-3`}
                 >
-                  <p className="text-[14px] leading-[1.6] text-[#141416] whitespace-pre-wrap">
-                    {formatChemistryText(entry.content)}
-                  </p>
+                  {renderStructuredAssistantReply(entry.content)}
 
                   {/* Interactive 1-Click Workflow Launch Confirmation Card (concentric radii) */}
                   {workflow && orchestrator && (
@@ -664,9 +880,7 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
                         )}
                       </div>
 
-                      <p className="text-[13px] text-neutral-800 leading-snug">
-                        {formatChemistryText(workflow.summary)}
-                      </p>
+                      {renderWorkflowSteps(workflow.summary)}
 
                       {isThisCardRunning ? (
                         <div className="space-y-2 pt-0.5">
