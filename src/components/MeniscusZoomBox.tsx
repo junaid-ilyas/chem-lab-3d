@@ -8,9 +8,7 @@ import {
   ZoomIn,
   Eye,
   CheckCircle2,
-  AlertTriangle,
   RotateCcw,
-  Compass,
 } from 'lucide-react';
 
 interface MeniscusZoomBoxProps {
@@ -21,6 +19,13 @@ interface MeniscusZoomBoxProps {
   dragContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
+const CALLOUT_SHADOW =
+  '[box-shadow:0_0_0_1px_oklch(0_0_0/0.12),0_2px_4px_-1px_oklch(0_0_0/0.08),0_4px_8px_0_oklch(0_0_0/0.06)]';
+const CARD_SHADOW =
+  '[box-shadow:0_0_0_1px_oklch(0_0_0/0.24),0_16px_32px_-8px_oklch(0_0_0/0.34),0_4px_10px_-2px_oklch(0_0_0/0.16)]';
+const COMPACT_SHADOW =
+  '[box-shadow:0_0_0_1px_oklch(0_0_0/0.16),0_6px_16px_-4px_oklch(0_0_0/0.20),0_2px_4px_0_oklch(0_0_0/0.08)]';
+
 export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
   dispensedVolume,
   anchor,
@@ -30,7 +35,6 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
   const cardRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState<boolean>(true);
   const [viewingAngle, setViewingAngle] = useState<number>(0.0); // degrees [-5.0, +5.0]
-  const [showParallaxHelp, setShowParallaxHelp] = useState<boolean>(false);
   const [cardPos, setCardPos] = useState<{
     left: number;
     top: number;
@@ -39,9 +43,10 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
   }>({
     left: 0,
     top: 0,
-    width: 256,
-    height: 256,
+    width: 272,
+    height: 272,
   });
+
   const {
     position,
     positionStyle,
@@ -56,18 +61,13 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
     pillRef: cardRef,
   });
 
-  // Burette reading in analytical chemistry starts at 0.00 mL at the top and goes to 50.00 mL
   const trueReading = Math.min(50, Math.max(0, dispensedVolume));
-
-  // Compute optical parallax kinetics
   const parallax: ParallaxCalculation = calculateParallax(trueReading, viewingAngle);
 
-  // Stabilize onEyeLevelChange callback via ref and track last reported state
   const onEyeLevelChangeRef = useRef(onEyeLevelChange);
   onEyeLevelChangeRef.current = onEyeLevelChange;
   const lastReportedRef = useRef<{ angle: number; isAligned: boolean } | null>(null);
 
-  // Notify parent component of eye level alignment only when angle or alignment actually changes
   useEffect(() => {
     if (
       lastReportedRef.current &&
@@ -82,11 +82,14 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
     };
 
     if (onEyeLevelChangeRef.current) {
-      onEyeLevelChangeRef.current(parallax.viewingAngleDeg, parallax.isAligned, parallax.apparentReadingMl);
+      onEyeLevelChangeRef.current(
+        parallax.viewingAngleDeg,
+        parallax.isAligned,
+        parallax.apparentReadingMl
+      );
     }
   }, [parallax.viewingAngleDeg, parallax.isAligned, parallax.apparentReadingMl]);
 
-  // Update card position relative to its container on mount/resize/toggle
   useLayoutEffect(() => {
     const updateCardRect = () => {
       if (!cardRef.current) return;
@@ -128,17 +131,17 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
     };
   }, [isExpanded, position]);
 
-  // Center reference line where the meniscus bottom is aligned (centered in the viewing chamber)
-  const meniscusCenterY = isExpanded ? (cardPos.height - 72) * 0.5 + 24 : 20;
-  const pixelsPerMl = 56; // Scale: 1 mL = 56px in zoom view
+  const meniscusCenterY = isExpanded ? (cardPos.height - 96) * 0.5 + 16 : 20;
+  const pixelsPerMl = 56;
 
-  // Viewfinder anchor points on the 3D burette
   const hasAnchor = Boolean(anchor && anchor.visible && anchor.x > 0);
   const vfX = anchor?.x ?? 0;
   const vfY = anchor?.y ?? 0;
-  const squareSize = Math.max(16, Math.min(22, Math.min(anchor?.width ?? 20, anchor?.height ?? 20)));
+  const squareSize = Math.max(
+    16,
+    Math.min(22, Math.min(anchor?.width ?? 20, anchor?.height ?? 20))
+  );
 
-  // Connect the nearest card edge to the matching edge of the burette target.
   const cardCenterX = cardPos.left + cardPos.width / 2;
   const cardCenterY = cardPos.top + cardPos.height / 2;
   const deltaX = vfX - cardCenterX;
@@ -158,6 +161,9 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
     setViewingAngle(0.0);
   };
 
+  const formattedAngle =
+    viewingAngle > 0 ? `+${viewingAngle.toFixed(1)}°` : `${viewingAngle.toFixed(1)}°`;
+
   return (
     <div className="absolute inset-0 pointer-events-none select-none overflow-hidden z-10">
       {/* 1. Dynamic SVG Connector Lines */}
@@ -171,17 +177,17 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
             y1={lineStart.y}
             x2={lineEnd.x}
             y2={lineEnd.y}
-            stroke="#ea580c"
-            strokeWidth="1.8"
+            stroke="#d94813"
+            strokeWidth="1.75"
             strokeDasharray="4 3"
           />
         </svg>
       )}
 
-      {/* 2. Viewfinder Target Box on the 3D Burette - Compact Square */}
+      {/* 2. Viewfinder Target Box on the 3D Burette */}
       {hasAnchor && (
         <div
-          className="absolute border-2 border-neutral-900 pointer-events-none z-20 transition-transform duration-75"
+          className="absolute rounded-[3px] border-[1.5px] border-neutral-900 pointer-events-none z-20 transition-transform duration-75"
           style={{
             left: `${vfX - squareSize / 2}px`,
             top: `${vfY - squareSize / 2}px`,
@@ -191,74 +197,71 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
         />
       )}
 
-      {/* 3. Magnifier Zoom Viewport - Equal Size Square */}
+      {/* 3. Magnifier Zoom Viewport */}
       {isExpanded ? (
         <div
           ref={cardRef}
-          className="absolute top-4 start-4 sm:top-5 sm:start-5 w-56 h-56 sm:w-64 sm:h-64 md:w-72 md:h-72 aspect-square rounded-xl border-[2.5px] border-neutral-900 bg-[#dfd9ca] shadow-2xl overflow-hidden pointer-events-auto z-20 flex flex-col"
-          style={{
-            boxShadow: '0 16px 28px -8px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.1)',
-          }}
+          className={`absolute top-4 start-4 sm:top-5 sm:start-5 w-60 h-60 sm:w-68 sm:h-68 md:w-72 md:h-72 aspect-square rounded-2xl border border-transparent bg-[#e4dfd1] ${CARD_SHADOW} overflow-hidden pointer-events-auto z-20 flex flex-col font-sans`}
         >
-          {/* Header Bar with Alignment Badge & Shrink Toggle */}
-          <div className="h-6 sm:h-7 bg-[#141416] px-2 flex items-center justify-between text-[10px] font-mono text-neutral-300 shrink-0 select-none border-b border-neutral-800">
-            <div className="flex items-center gap-1.5 font-bold tracking-wider text-amber-400">
-              <ZoomIn className="w-3.5 h-3.5" />
-              <span>MENISCUS 10X</span>
+          {/* Header Bar */}
+          <div className="h-9 bg-[#141416] ps-3 pe-2 flex items-center justify-between gap-2 shrink-0 select-none border-b border-white/[0.08]">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide uppercase text-amber-400 min-w-0">
+              <ZoomIn className="w-3.5 h-3.5 shrink-0" strokeWidth={2} absoluteStrokeWidth />
+              <span className="truncate">Meniscus 10×</span>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              {/* Eye Level Status Pill */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Eye-level readout pill (optical padding: ps-2 pe-2.5) */}
               <div
-                className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${
+                className={`inline-flex items-center gap-1.5 ps-2 pe-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold tabular-nums border border-transparent transition-colors ${
                   parallax.isAligned
-                    ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/60'
-                    : 'bg-amber-950/80 text-amber-300 border-amber-600/50'
+                    ? 'bg-emerald-500/15 text-emerald-300 [box-shadow:0_0_0_1px_oklch(0.70_0.17_162/0.35)]'
+                    : 'bg-amber-500/15 text-amber-300 [box-shadow:0_0_0_1px_oklch(0.78_0.16_75/0.38)]'
                 }`}
                 title={parallax.educationalTip}
               >
-                {parallax.isAligned ? (
-                  <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" />
-                ) : (
-                  <AlertTriangle className="w-2.5 h-2.5 text-amber-400" />
-                )}
-                <span>{viewingAngle > 0 ? `+${viewingAngle.toFixed(1)}°` : `${viewingAngle.toFixed(1)}°`}</span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    parallax.isAligned ? 'bg-emerald-400' : 'bg-amber-400'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{formattedAngle}</span>
               </div>
 
               <button
+                type="button"
                 onClick={() => setIsExpanded(false)}
-                className="p-1 hover:bg-neutral-800 rounded text-neutral-400 hover:text-white transition-colors"
+                className="w-6 h-6 inline-flex items-center justify-center rounded-md text-neutral-400 hover:text-white hover:bg-white/10 transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
                 title="Shrink zoom box"
                 aria-label="Shrink zoom box"
               >
-                <Minimize2 className="w-3 h-3" />
+                <Minimize2 className="w-3.5 h-3.5" strokeWidth={2} absoluteStrokeWidth />
               </button>
             </div>
           </div>
 
-          {/* Interior Chamber with Soft Laboratory Backing - Left-Aligned Burette */}
-          <div className="relative flex-1 w-full bg-gradient-to-b from-[#e6e0d2] via-[#dfd9cb] to-[#d6cfbe] overflow-hidden flex items-center justify-start ps-2.5 sm:ps-3.5">
-            {/* The Vertical Burette Glass Cylinder (Left Aligned) */}
-            <div className="relative w-20 sm:w-24 h-full border-x-2 border-neutral-400/80 bg-gradient-to-r from-neutral-300/30 via-white/25 to-neutral-300/30 overflow-hidden shadow-inner shrink-0">
+          {/* Optical Chamber */}
+          <div className="relative flex-1 w-full bg-[#e6e0d2] overflow-hidden flex items-center justify-start ps-3 sm:ps-3.5">
+            {/* Vertical Burette Glass Cylinder */}
+            <div className="relative w-20 sm:w-24 h-full border-x-[1.5px] border-neutral-500/70 bg-gradient-to-r from-neutral-400/20 via-white/35 to-neutral-400/20 overflow-hidden shadow-inner shrink-0">
               {/* Glass Longitudinal Specular Highlights */}
-              <div className="absolute top-0 bottom-0 left-1 w-1.5 bg-gradient-to-r from-transparent via-white/70 to-transparent pointer-events-none z-20" />
-              <div className="absolute top-0 bottom-0 right-1 w-1 bg-gradient-to-r from-transparent via-white/40 to-transparent pointer-events-none z-20" />
+              <div className="absolute top-0 bottom-0 left-1 w-1.5 bg-gradient-to-r from-transparent via-white/75 to-transparent pointer-events-none z-20" />
+              <div className="absolute top-0 bottom-0 right-1 w-1 bg-gradient-to-r from-transparent via-white/45 to-transparent pointer-events-none z-20" />
 
-              {/* REAR Graduation Marks (Optical Parallax Plane on Back Glass Wall) */}
-              {/* When viewing angle != 0°, rear marks diverge vertically from front marks */}
+              {/* REAR Graduation Marks (Optical Parallax Plane) */}
               <div className="absolute inset-0 pointer-events-none z-0 opacity-75">
                 {Array.from({ length: 41 }).map((_, i) => {
                   const tickOffsetMl = (i - 20) * 0.1;
                   const tickValue = Math.round((trueReading + tickOffsetMl) * 10) / 10;
                   if (tickValue < 0 || tickValue > 50) return null;
 
-                  // Rear tick shifts according to parallax displacement
-                  const tickY = meniscusCenterY - 12 + tickOffsetMl * pixelsPerMl + parallax.rearTickShiftPx;
+                  const tickY =
+                    meniscusCenterY + tickOffsetMl * pixelsPerMl + parallax.rearTickShiftPx;
                   const isWholeMl = Math.abs(Math.round(tickValue) - tickValue) < 0.01;
                   const isHalfMl =
                     Math.abs(Math.round(tickValue * 2) / 2 - tickValue) < 0.01 && !isWholeMl;
 
-                  // Only render separate rear ticks when parallax displacement is visible
                   if (Math.abs(parallax.rearTickShiftPx) < 0.5) return null;
 
                   return (
@@ -283,21 +286,19 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
                 })}
               </div>
 
-              {/* Clear Aqueous Water Solution below Meniscus (Lighter Water Blue #DFEFF9) */}
+              {/* Aqueous Column Below Meniscus */}
               <div
                 className="absolute left-0 right-0 bottom-0 transition-all duration-75 z-10"
                 style={{
-                  top: `${meniscusCenterY - 12 + parallax.meniscusYShiftPx}px`,
+                  top: `${meniscusCenterY + parallax.meniscusYShiftPx}px`,
                   backgroundColor: '#DFEFF9',
                 }}
               >
-                {/* Concave Meniscus Water Curve (Surface tension dip) */}
                 <svg
                   className="absolute -top-2.5 left-0 right-0 w-full h-3 overflow-visible"
                   viewBox="0 0 80 12"
                   preserveAspectRatio="none"
                 >
-                  {/* Oblique elliptical surface distortion under tilt */}
                   {viewingAngle > 0.4 && (
                     <ellipse
                       cx="40"
@@ -336,7 +337,7 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
                   const tickValue = Math.round((trueReading + tickOffsetMl) * 10) / 10;
                   if (tickValue < 0 || tickValue > 50) return null;
 
-                  const tickY = meniscusCenterY - 12 + tickOffsetMl * pixelsPerMl;
+                  const tickY = meniscusCenterY + tickOffsetMl * pixelsPerMl;
                   const isWholeMl = Math.abs(Math.round(tickValue) - tickValue) < 0.01;
                   const isHalfMl =
                     Math.abs(Math.round(tickValue * 2) / 2 - tickValue) < 0.01 && !isWholeMl;
@@ -347,7 +348,6 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
                       className="absolute left-0 right-0 flex items-center justify-between"
                       style={{ top: `${tickY}px`, transform: 'translateY(-50%)' }}
                     >
-                      {/* Left Tick with whole numbers */}
                       <div className="flex items-center">
                         <div
                           className={`transition-colors ${
@@ -359,13 +359,12 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
                           }`}
                         />
                         {isWholeMl && (
-                          <span className="text-[10px] font-mono font-bold text-neutral-900 ms-1 select-none">
+                          <span className="text-[10.5px] font-mono font-bold text-neutral-900 ms-1 tabular-nums select-none">
                             {Math.round(tickValue)}
                           </span>
                         )}
                       </div>
 
-                      {/* Right Tick for cylindrical symmetry */}
                       <div
                         className={`transition-colors ${
                           isWholeMl
@@ -385,29 +384,31 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
             <div
               className="absolute left-0 right-0 flex items-center pointer-events-none z-30"
               style={{
-                top: `${meniscusCenterY - 12 + parallax.meniscusYShiftPx}px`,
+                top: `${meniscusCenterY + parallax.meniscusYShiftPx}px`,
                 transform: 'translateY(-50%)',
               }}
             >
-              {/* Dashed indicator line across the burette */}
               <div
-                className={`flex-1 border-t-2 border-dashed transition-colors ${
-                  parallax.isAligned ? 'border-[#ea580c]' : 'border-amber-600'
+                className={`flex-1 border-t-[1.5px] border-dashed transition-colors ${
+                  parallax.isAligned ? 'border-[#d94813]' : 'border-amber-600'
                 }`}
               />
 
-              {/* Callout readout label displaying apparent reading */}
-              <div className="me-1 sm:me-2 flex flex-col items-end">
-                <div className="text-xs font-mono font-bold tracking-tight text-neutral-900 whitespace-nowrap bg-[#dfd9cb]/95 border border-neutral-800/40 py-0.5 px-1.5 rounded shadow-sm">
-                  <span className={`${parallax.isAligned ? 'text-[#ea580c]' : 'text-amber-700'} mr-1`}>
-                    ---
-                  </span>
+              <div className="me-2 flex flex-col items-end">
+                <div
+                  className={`inline-flex items-center gap-1.5 ps-2 pe-2.5 py-1 rounded-lg bg-[#faf8f2]/95 text-[#141416] text-[12px] font-mono font-bold tracking-tight tabular-nums whitespace-nowrap border border-transparent ${CALLOUT_SHADOW}`}
+                >
+                  <span
+                    className={`w-2.5 h-[2px] rounded-full shrink-0 ${
+                      parallax.isAligned ? 'bg-[#d94813]' : 'bg-amber-600'
+                    }`}
+                    aria-hidden="true"
+                  />
                   <span>{parallax.apparentReadingMl.toFixed(2)} mL</span>
                 </div>
 
-                {/* Parallax Error Indicator Badge */}
                 {!parallax.isAligned && (
-                  <span className="mt-0.5 text-[9px] font-mono font-semibold text-amber-900 bg-amber-100/90 px-1 py-0.2 rounded border border-amber-300">
+                  <span className="mt-1 text-[10px] font-mono font-semibold tabular-nums text-amber-950 bg-amber-100/95 px-1.5 py-0.5 rounded-md [box-shadow:0_0_0_1px_oklch(0.75_0.16_75/0.40)] border border-transparent">
                     {parallax.apparentVolumeErrorMl > 0 ? '+' : ''}
                     {parallax.apparentVolumeErrorMl.toFixed(2)} mL err
                   </span>
@@ -416,44 +417,46 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
             </div>
           </div>
 
-          {/* Interactive Parallax Eye-Level Adjustment Toolbar */}
-          <div className="bg-[#1f2024] px-2 py-1.5 text-neutral-200 border-t border-neutral-800 flex flex-col gap-1 select-none">
-            <div className="flex items-center justify-between text-[10px] font-mono">
-              <div className="flex items-center gap-1 text-neutral-300">
-                <Eye className="w-3 h-3 text-amber-400" />
-                <span className="font-semibold">Eye Level:</span>
+          {/* Interactive Parallax Eye-Level Footer */}
+          <div className="bg-[#18181b] px-3 py-2 text-neutral-200 border-t border-white/[0.08] flex flex-col gap-1.5 shrink-0 select-none">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-1.5 text-neutral-300 min-w-0">
+                <Eye
+                  className="w-3.5 h-3.5 text-amber-400 shrink-0"
+                  strokeWidth={2}
+                  absoluteStrokeWidth
+                />
+                <span className="font-medium">Eye level</span>
                 <span
-                  className={
-                    parallax.isAligned
-                      ? 'text-emerald-400 font-bold'
-                      : 'text-amber-400 font-bold'
-                  }
+                  className={`font-mono font-semibold tabular-nums ${
+                    parallax.isAligned ? 'text-emerald-400' : 'text-amber-400'
+                  }`}
                 >
-                  {viewingAngle > 0 ? `+${viewingAngle.toFixed(1)}°` : `${viewingAngle.toFixed(1)}°`}
+                  {formattedAngle}
                 </span>
               </div>
 
-              {/* Quick Reset to True Orthogonal (0.0°) */}
               {!parallax.isAligned ? (
                 <button
+                  type="button"
                   onClick={resetEyeLevel}
-                  className="flex items-center gap-1 px-1.5 py-0.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold text-[9px] rounded transition-colors shadow-sm"
+                  className="inline-flex items-center gap-1 ps-2 pe-2.5 py-0.5 bg-amber-500 hover:bg-amber-400 text-[#141416] font-semibold text-[10.5px] rounded-md transition-colors whitespace-nowrap shrink-0 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                   title="Level your eye line to 0.0° to eliminate parallax error"
                 >
-                  <RotateCcw className="w-2.5 h-2.5" />
-                  <span>Level eye (0°)</span>
+                  <RotateCcw className="w-3 h-3 shrink-0" strokeWidth={2.25} absoluteStrokeWidth />
+                  <span>Level 0°</span>
                 </button>
               ) : (
-                <div className="flex items-center gap-1 text-[9px] text-emerald-400 font-semibold">
-                  <CheckCircle2 className="w-2.5 h-2.5" />
-                  <span>Zero Parallax</span>
-                </div>
+                <span className="inline-flex items-center gap-1 text-[10.5px] text-emerald-400 font-semibold whitespace-nowrap shrink-0">
+                  <CheckCircle2 className="w-3 h-3 shrink-0" strokeWidth={2} absoluteStrokeWidth />
+                  <span>Zero parallax</span>
+                </span>
               )}
             </div>
 
-            {/* Slider to Tilt Viewing Angle (-5.0° to +5.0°) */}
-            <div className="flex items-center gap-1.5 pt-0.5">
-              <span className="text-[8px] font-mono text-neutral-400">-5°</span>
+            {/* Viewing Angle Slider */}
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono text-neutral-400 tabular-nums w-5">-5°</span>
               <input
                 type="range"
                 min="-5.0"
@@ -461,28 +464,32 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
                 step="0.5"
                 value={viewingAngle}
                 onChange={(e) => setViewingAngle(parseFloat(e.target.value))}
-                className="flex-1 h-1 bg-neutral-700 rounded-lg appearance-none cursor-pointer accent-amber-500"
+                className="flex-1 h-1.5 bg-white/15 rounded-full appearance-none cursor-pointer accent-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
                 aria-label="Adjust viewing angle to observe parallax error"
               />
-              <span className="text-[8px] font-mono text-neutral-400">+5°</span>
+              <span className="text-[10px] font-mono text-neutral-400 tabular-nums w-5 text-right">
+                +5°
+              </span>
             </div>
 
-            {/* Educational Diagnostic Tip */}
-            <div className="text-[8.5px] font-mono text-neutral-400 truncate leading-tight">
+            {/* Diagnostic Status Line */}
+            <div className="text-[10.5px] truncate leading-tight">
               {parallax.isAligned ? (
-                <span className="text-emerald-400/90 font-medium">
-                  ✓ Front and rear graduation lines coincide.
+                <span className="text-emerald-400/90">
+                  Front and rear graduation lines coincide.
                 </span>
               ) : (
-                <span className="text-amber-300/90 font-medium">
-                  {parallax.viewingAngleDeg > 0 ? '▼ Looking down: rear lines drop' : '▲ Looking up: rear lines rise'}
+                <span className="text-amber-300/90">
+                  {parallax.viewingAngleDeg > 0
+                    ? 'Looking down — rear lines drop below meniscus'
+                    : 'Looking up — rear lines rise above meniscus'}
                 </span>
               )}
             </div>
           </div>
         </div>
       ) : (
-        /* Shrunk / Compact Pill State */
+        /* Shrunk / Compact Pill State — concentric radii: outer 12px, p-1.5 (6px) -> inner 6px */
         <div
           ref={cardRef}
           onPointerDown={onPointerDown}
@@ -491,37 +498,41 @@ export const MeniscusZoomBox: React.FC<MeniscusZoomBoxProps> = ({
           onPointerCancel={onPointerCancel}
           onClick={(event) => onClick(event, () => setIsExpanded(true))}
           style={positionStyle}
-          className="absolute top-4 start-4 sm:top-5 sm:start-5 rounded-lg border-2 border-neutral-900 bg-[#dfd9ca] shadow-lg pointer-events-auto z-20 flex items-center gap-2 px-2.5 py-1.5 cursor-grab active:cursor-grabbing touch-none hover:bg-[#d6cfbe] transition-colors"
+          className={`absolute top-4 start-4 sm:top-5 sm:start-5 rounded-xl border border-transparent bg-[#eae5d8] hover:bg-[#e3ddd0] ${COMPACT_SHADOW} pointer-events-auto z-20 flex items-center gap-2 p-1.5 ps-2.5 cursor-grab active:cursor-grabbing touch-none transition-colors font-sans`}
           title="Expand meniscus zoom box and adjust eye level"
         >
-          <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-neutral-900">
-            <ZoomIn className="w-3.5 h-3.5 text-amber-700" />
-            <span className="text-[11px] tracking-wide text-neutral-700">ZOOM:</span>
-            <span className="font-mono text-neutral-950 font-extrabold bg-[#eae5d8] px-1.5 py-0.5 rounded border border-[#cdc7b5]">
+          <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#141416]">
+            <ZoomIn
+              className="w-3.5 h-3.5 text-[#d94813] shrink-0"
+              strokeWidth={2}
+              absoluteStrokeWidth
+            />
+            <span className="font-mono font-bold tabular-nums text-[#141416] bg-[#faf8f2] px-2 py-0.5 rounded-[6px] [box-shadow:0_0_0_1px_oklch(0_0_0/0.08)] border border-transparent">
               {parallax.apparentReadingMl.toFixed(2)} mL
             </span>
           </div>
 
-          <div
-            className={`px-1 py-0.5 rounded text-[9px] font-mono font-bold border ${
+          <span
+            className={`px-1.5 py-0.5 rounded-[6px] text-[10.5px] font-mono font-semibold tabular-nums border border-transparent ${
               parallax.isAligned
-                ? 'bg-emerald-900/15 text-emerald-800 border-emerald-600/50'
-                : 'bg-amber-900/10 text-amber-800 border-amber-600/40'
+                ? 'bg-emerald-500/15 text-emerald-900 [box-shadow:0_0_0_1px_oklch(0.60_0.16_162/0.30)]'
+                : 'bg-amber-500/15 text-amber-900 [box-shadow:0_0_0_1px_oklch(0.70_0.16_75/0.35)]'
             }`}
           >
-            {parallax.isAligned ? '0.0°' : `${viewingAngle > 0 ? '+' : ''}${viewingAngle.toFixed(1)}°`}
-          </div>
+            {formattedAngle}
+          </span>
 
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               setIsExpanded(true);
             }}
-            className="p-1 hover:bg-neutral-800/10 rounded text-neutral-700 hover:text-black transition-colors"
+            className="w-6 h-6 inline-flex items-center justify-center rounded-[6px] text-neutral-700 hover:text-[#141416] hover:bg-black/[0.06] transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
             title="Expand zoom box"
             aria-label="Expand zoom box"
           >
-            <Maximize2 className="w-3.5 h-3.5" />
+            <Maximize2 className="w-3.5 h-3.5" strokeWidth={2} absoluteStrokeWidth />
           </button>
         </div>
       )}
