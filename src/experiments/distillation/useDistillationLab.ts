@@ -117,6 +117,19 @@ export function useDistillationLab(isActive: boolean) {
     });
   }, []);
 
+  const handleDistillationSetWater = useCallback((on: boolean) => {
+    setDistillationState((prev) => {
+      if (prev.isCondenserWaterOn === on) return prev;
+      return {
+        ...prev,
+        isCondenserWaterOn: on,
+        lastTelemetryNote: on
+          ? 'Liebig condenser counter-current cooling water ON.'
+          : 'WARNING: Condenser cooling water turned OFF.',
+      };
+    });
+  }, []);
+
   const handleDistillationAddChips = useCallback(() => {
     audioEngine.playGlassClink();
     setDistillationState((prev) => ({
@@ -195,6 +208,7 @@ export function useDistillationLab(isActive: boolean) {
     handleDistillationRefluxRatio,
     handleDistillationHeaterPower,
     handleDistillationToggleWater,
+    handleDistillationSetWater,
     handleDistillationAddChips,
     handleDistillationSelectReceiver,
     handleDistillationReset,

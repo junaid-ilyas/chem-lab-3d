@@ -28,6 +28,8 @@ export interface ApparatusBuilderController {
   assembleAll: () => void;
   resetRig: () => void;
   loadRig: (mode: ApparatusMode, stagedIds: string[]) => void;
+  /** Atomically mounts a single slot in build_rig mode (safe inside async step sequences). */
+  stageSlotAtomic: (itemId: string) => void;
   clearBlockedReason: () => void;
   /** Drag-and-drop: piece currently held in hand (null when nothing is being dragged). */
   draggingId: string | null;
@@ -169,6 +171,22 @@ export function useApparatusBuilder(experiment: ExperimentType): ApparatusBuilde
     [experiment]
   );
 
+  const stageSlotAtomic = useCallback(
+    (itemId: string) => {
+      setModeState('build_rig');
+      setBlockedReason(null);
+      setStagedIds((prev) => {
+        if (prev.includes(itemId)) return prev;
+        const check = canStageItem(experiment, prev, itemId);
+        if (!check.allowed) return prev;
+        return [...prev, itemId];
+      });
+      setLastPlacedId(itemId);
+      audioEngine.playGlassClink();
+    },
+    [experiment]
+  );
+
   const clearBlockedReason = useCallback(() => setBlockedReason(null), []);
 
   // ---- Drag-and-drop bench placement & drag-to-unmount ----
@@ -275,6 +293,7 @@ export function useApparatusBuilder(experiment: ExperimentType): ApparatusBuilde
     assembleAll,
     resetRig,
     loadRig,
+    stageSlotAtomic,
     clearBlockedReason,
     draggingId,
     dragAction,

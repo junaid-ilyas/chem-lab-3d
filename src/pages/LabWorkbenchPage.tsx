@@ -10,14 +10,24 @@ import { RigStatusBanner } from '../components/RigStatusBanner';
 import { EXPERIMENT_CATALOG, isExperimentType } from '../constants/experiments';
 import { useAuth } from '../context/AuthContext';
 import { ApparatusBuilderController, useApparatusBuilder } from '../hooks/useApparatusBuilder';
+import {
+  CopilotOrchestratorController,
+  useCopilotOrchestrator,
+} from '../hooks/useCopilotOrchestrator';
 import { useCrystallizationLab } from '../experiments/crystallization/useCrystallizationLab';
 import { useDistillationLab } from '../experiments/distillation/useDistillationLab';
 import { useSaltAnalysisLab } from '../experiments/salt/useSaltAnalysisLab';
 import { useTitrationLab } from '../experiments/titration/useTitrationLab';
-import { apiClient, LabRunPayload } from '../services/apiClient';
+import {
+  apiClient,
+  CopilotWorkflowPlan,
+  LabRunPayload,
+  LabTelemetrySnapshot,
+} from '../services/apiClient';
 import { audioEngine } from '../services/audioEngine';
 import { ACID_PROFILES } from '../services/chemistryKinetics';
 import { createDemoCredentials } from '../services/runArchiveHelpers';
+import { SALT_PRESETS } from '../services/saltChemistry';
 import { ExperimentType } from '../types/lab';
 
 const TitrationWorkspace = lazy(() => import('../experiments/titration/TitrationWorkspace'));
@@ -56,6 +66,8 @@ interface LabCopilotBenchWidgetProps {
   experiment: ExperimentType;
   isUnknownExam: boolean;
   telemetrySummary: string;
+  telemetrySnapshot: LabTelemetrySnapshot;
+  orchestrator: CopilotOrchestratorController;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -64,6 +76,8 @@ const LabCopilotBenchWidget: React.FC<LabCopilotBenchWidgetProps> = ({
   experiment,
   isUnknownExam,
   telemetrySummary,
+  telemetrySnapshot,
+  orchestrator,
   isOpen,
   onClose,
 }) => (
@@ -73,6 +87,8 @@ const LabCopilotBenchWidget: React.FC<LabCopilotBenchWidgetProps> = ({
     experiment={experiment}
     isUnknownExam={isUnknownExam}
     telemetrySummary={telemetrySummary}
+    telemetrySnapshot={telemetrySnapshot}
+    orchestrator={orchestrator}
   />
 );
 
@@ -166,12 +182,55 @@ const TitrationRouteShell: React.FC<RouteShellProps> = ({
 }) => {
   const lab = useTitrationLab();
   const isUnknownExam = lab.labMode === 'unknown_challenge';
+  const isStrictOptical = isUnknownExam && lab.examDifficulty === 'strict_optical';
   const ts = lab.titrationState;
   const acidProfile = ACID_PROFILES[ts.acidType] || ACID_PROFILES.hydrochloric_acid;
   const titrantLabel = ts.acidType === 'redox_oxalate' ? 'KMnO4' : 'NaOH';
   const copilotTelemetry = isUnknownExam
-    ? `Dispensed ${ts.dispensedVolume.toFixed(2)} mL titrant; indicator ${ts.indicator}; live pH ${lab.currentPh.toFixed(2)}; flow ${ts.flowMode}; stirring ${ts.isStirring ? 'on' : 'off'}; integrity ${lab.integrityScore}/100.`
-    : `Analyte ${acidProfile.formula} (${acidProfile.name}); dispensed ${ts.dispensedVolume.toFixed(2)} mL ${titrantLabel}; indicator ${ts.indicator}; live pH ${lab.currentPh.toFixed(2)}; flow ${ts.flowMode}; integrity ${lab.integrityScore}/100.`;
+    ? `Dispensed ${ts.dispensedVolume.toFixed(2)} mL titrant (apparent ${lab.apparentReadingMl.toFixed(2)} mL, tilt ${(ts.viewingAngle ?? 0).toFixed(1)} deg); indicator ${ts.indicator}${isStrictOptical ? '; digital pH hidden (Strict Optical)' : `; live pH ${lab.currentPh.toFixed(2)}`}; flow ${ts.flowMode}; stirring ${ts.isStirring ? 'on' : 'off'}; integrity ${lab.integrityScore}/100.`
+    : `Analyte ${acidProfile.formula} (${acidProfile.name}); dispensed ${ts.dispensedVolume.toFixed(2)} mL ${titrantLabel} (apparent ${lab.apparentReadingMl.toFixed(2)} mL); indicator ${ts.indicator}; live pH ${lab.currentPh.toFixed(2)}; flow ${ts.flowMode}; stirring ${ts.isStirring ? 'on' : 'off'}; integrity ${lab.integrityScore}/100.`;
+
+  const telemetrySnapshot: LabTelemetrySnapshot = {
+    experiment: 'titration',
+    apparatusMode: apparatusBuilder.mode,
+    isRigReady: apparatusBuilder.readyCheck.ready,
+    missingApparatusNames: apparatusBuilder.readyCheck.missingNames,
+    protocolStep: lab.currentStep,
+    integrityScore: lab.integrityScore,
+    acidType: isUnknownExam ? undefined : ts.acidType,
+    dispensedVolumeMl: Number(ts.dispensedVolume.toFixed(2)),
+    apparentVolumeMl: lab.apparentReadingMl,
+    viewingAngleDeg: Number((ts.viewingAngle ?? 0).toFixed(1)),
+    isEyeLevelAligned: ts.isEyeLevelAligned ?? true,
+    currentPh: isStrictOptical ? undefined : Number(lab.currentPh.toFixed(2)),
+    indicator: ts.indicator,
+    flowMode: ts.flowMode,
+    isStirring: ts.isStirring,
+    usedHalfDropTechnique: Boolean(ts.usedHalfDropTechnique),
+    buretteRefillCount: lab.buretteRefillCount,
+    examDifficulty: isUnknownExam ? lab.examDifficulty : undefined,
+  };
+
+  const orchestrator = useCopilotOrchestrator({
+    experiment: 'titration',
+    isUnknownExam,
+    apparatusBuilder,
+    onOpenApparatusDrawer,
+    onCloseApparatusDrawer,
+    resetExperiment: lab.handleReset,
+    applyExperimentSetup: (plan: CopilotWorkflowPlan) => {
+      if (plan.config.acidType) {
+        lab.handleSelectAcid(plan.config.acidType);
+      }
+      if (plan.config.indicator) {
+        lab.handleSetIndicator(plan.config.indicator);
+      }
+      lab.handleSetStirring(plan.config.isStirring ?? true);
+      if (plan.config.startFlowMode) {
+        lab.handleSetFlowMode(plan.config.startFlowMode);
+      }
+    },
+  });
 
   const buildSnapshot = (): LabRunPayload => {
     const s = lab.titrationState;
@@ -249,6 +308,8 @@ const TitrationRouteShell: React.FC<RouteShellProps> = ({
         experiment="titration"
         isUnknownExam={isUnknownExam}
         telemetrySummary={copilotTelemetry}
+        telemetrySnapshot={telemetrySnapshot}
+        orchestrator={orchestrator}
         isOpen={isCopilotOpen}
         onClose={onCloseCopilot}
       />
@@ -275,9 +336,65 @@ const SaltRouteShell: React.FC<RouteShellProps> = ({
   const lab = useSaltAnalysisLab();
   const isUnknownExam = lab.isUnknownSaltMode;
   const ss = lab.saltState;
+  const activeTube = lab.activeSaltTube;
+  const tubePrecipitates =
+    activeTube?.precipitates && activeTube.precipitates.length > 0
+      ? activeTube.precipitates
+      : activeTube?.precipitate
+        ? [activeTube.precipitate]
+        : [];
   const copilotTelemetry = isUnknownExam
-    ? `Active tube #${ss.activeTubeIndex + 1}; protocol step ${ss.protocolStep}; flame observation ${ss.flameLabel || 'none'}; integrity ${ss.integrityScore}/100.`
-    : `Sample ${ss.activeSaltCode}; tube #${ss.activeTubeIndex + 1}; protocol step ${ss.protocolStep}; flame ${ss.flameLabel || 'none'}; integrity ${ss.integrityScore}/100.`;
+    ? `Active tube #${ss.activeTubeIndex + 1}; Bunsen ${ss.bunsenMode}; protocol step ${ss.protocolStep}; flame observation ${ss.flameLabel || 'none'}; reagents ${activeTube?.addedReagents.length ?? 0}; integrity ${ss.integrityScore}/100.`
+    : `Sample ${ss.activeSaltCode}; tube #${ss.activeTubeIndex + 1}; Bunsen ${ss.bunsenMode}; protocol step ${ss.protocolStep}; flame ${ss.flameLabel || 'none'}; integrity ${ss.integrityScore}/100.`;
+
+  const telemetrySnapshot: LabTelemetrySnapshot = {
+    experiment: 'salt',
+    apparatusMode: apparatusBuilder.mode,
+    isRigReady: apparatusBuilder.readyCheck.ready,
+    missingApparatusNames: apparatusBuilder.readyCheck.missingNames,
+    protocolStep: ss.protocolStep,
+    integrityScore: ss.integrityScore,
+    activeTubeIndex: ss.activeTubeIndex,
+    bunsenMode: ss.bunsenMode,
+    airVaneAngleDeg: ss.airVaneAngleDeg,
+    flameObservedLabel: ss.flameLabel || 'none',
+    hasFlameTested: Boolean(activeTube?.hasFlameTested),
+    addedReagents: (activeTube?.addedReagents ?? [])
+      .slice(-20)
+      .map((r) => `${r.reagent} (${r.mode})`),
+    observedPrecipitates: tubePrecipitates.map((p) => ({
+      colorHex: p.colorHex,
+      texture: p.texture,
+      label: isUnknownExam ? `${p.texture} precipitate` : `${p.name} (${p.formula})`,
+    })),
+    observedGas: activeTube?.hasEffervescence
+      ? isUnknownExam
+        ? 'effervescence gas observed'
+        : activeTube.effervescenceGas
+      : undefined,
+    activeSaltLabel: isUnknownExam ? undefined : ss.activeSaltCode,
+  };
+
+  const orchestrator = useCopilotOrchestrator({
+    experiment: 'salt',
+    isUnknownExam,
+    apparatusBuilder,
+    onOpenApparatusDrawer,
+    onCloseApparatusDrawer,
+    resetExperiment: lab.handleResetSaltBench,
+    applyExperimentSetup: (plan: CopilotWorkflowPlan) => {
+      if (plan.config.presetId) {
+        const preset = SALT_PRESETS.find((p) => p.id === plan.config.presetId);
+        if (preset) {
+          lab.handleSelectSaltPreset(preset);
+        }
+      }
+      lab.handleSetSaltBunsenMode(plan.config.bunsenMode ?? 'oxidizing');
+      if (plan.config.runFlameTest) {
+        lab.handleTriggerFlameTest();
+      }
+    },
+  });
 
   const buildSnapshot = (): LabRunPayload => {
     const s = lab.saltState;
@@ -351,6 +468,8 @@ const SaltRouteShell: React.FC<RouteShellProps> = ({
         experiment="salt"
         isUnknownExam={isUnknownExam}
         telemetrySummary={copilotTelemetry}
+        telemetrySnapshot={telemetrySnapshot}
+        orchestrator={orchestrator}
         isOpen={isCopilotOpen}
         onClose={onCloseCopilot}
       />
@@ -379,7 +498,42 @@ const CrystallizationRouteShell: React.FC<RouteShellProps> = ({
   const cs = lab.crystallizationState;
   const copilotTelemetry = isUnknownExam
     ? `Temp ${cs.temperatureC.toFixed(1)} C; solvent ${cs.solventVolumeMl.toFixed(1)} mL; burner ${cs.burnerIntensity}; cooling ${cs.coolingMode}; crystallized ${cs.crystallizedMassG.toFixed(2)} g; filtration ${cs.filtrationStatus}; recovered ${cs.collectedCrystalMassG.toFixed(2)} g.`
-    : `Solute ${cs.solute}; temp ${cs.temperatureC.toFixed(1)} C; solvent ${cs.solventVolumeMl.toFixed(1)} mL; cooling ${cs.coolingMode}; crystallized ${cs.crystallizedMassG.toFixed(2)} g; filtration ${cs.filtrationStatus}.`;
+    : `Solute ${cs.solute}; temp ${cs.temperatureC.toFixed(1)} C; solvent ${cs.solventVolumeMl.toFixed(1)} mL; burner ${cs.burnerIntensity}; cooling ${cs.coolingMode}; crystallized ${cs.crystallizedMassG.toFixed(2)} g; filtration ${cs.filtrationStatus}.`;
+
+  const telemetrySnapshot: LabTelemetrySnapshot = {
+    experiment: 'crystallization',
+    apparatusMode: apparatusBuilder.mode,
+    isRigReady: apparatusBuilder.readyCheck.ready,
+    missingApparatusNames: apparatusBuilder.readyCheck.missingNames,
+    protocolStep: cs.protocolStep,
+    integrityScore: cs.integrityScore,
+    solute: isUnknownExam ? undefined : cs.solute,
+    temperatureC: Number(cs.temperatureC.toFixed(1)),
+    solventVolumeMl: Number(cs.solventVolumeMl.toFixed(1)),
+    burnerIntensity: cs.burnerIntensity,
+    coolingMode: cs.coolingMode,
+    isHotFiltered: cs.isHotFiltered,
+    hasSeedCrystal: cs.hasSeedCrystal,
+    hasColdWash: cs.hasColdWash,
+    undissolvedSoluteG: Number(cs.undissolvedSoluteG.toFixed(2)),
+    crystallizedMassG: Number(cs.crystallizedMassG.toFixed(2)),
+    filtrationStatus: cs.filtrationStatus,
+  };
+
+  const orchestrator = useCopilotOrchestrator({
+    experiment: 'crystallization',
+    isUnknownExam,
+    apparatusBuilder,
+    onOpenApparatusDrawer,
+    onCloseApparatusDrawer,
+    resetExperiment: lab.handleResetCrystallization,
+    applyExperimentSetup: (plan: CopilotWorkflowPlan) => {
+      if (plan.config.solute) {
+        lab.handleSelectCrystallizationSolute(plan.config.solute);
+      }
+      lab.handleSetCrystallizationBurner(plan.config.burnerIntensity ?? 'low');
+    },
+  });
 
   const buildSnapshot = (): LabRunPayload => {
     const s = lab.crystallizationState;
@@ -451,6 +605,8 @@ const CrystallizationRouteShell: React.FC<RouteShellProps> = ({
         experiment="crystallization"
         isUnknownExam={isUnknownExam}
         telemetrySummary={copilotTelemetry}
+        telemetrySnapshot={telemetrySnapshot}
+        orchestrator={orchestrator}
         isOpen={isCopilotOpen}
         onClose={onCloseCopilot}
       />
@@ -478,8 +634,61 @@ const DistillationRouteShell: React.FC<RouteShellProps> = ({
   const isUnknownExam = lab.isUnknownDistillationMode;
   const ds = lab.distillationState;
   const copilotTelemetry = isUnknownExam
-    ? `Apparatus ${ds.apparatusMode}; pot temp ${ds.potTempC.toFixed(1)} C; head temp ${ds.headTempC.toFixed(1)} C; total distilled ${ds.totalDistilledMl.toFixed(1)} mL.`
-    : `Mixture ${ds.mixtureId}; apparatus ${ds.apparatusMode}; pot temp ${ds.potTempC.toFixed(1)} C; head temp ${ds.headTempC.toFixed(1)} C; total distilled ${ds.totalDistilledMl.toFixed(1)} mL.`;
+    ? `Apparatus ${ds.apparatusMode}; R=${ds.refluxRatio.toFixed(1)}; mantle ${ds.heaterPowerPct}%; water ${ds.isCondenserWaterOn ? 'on' : 'off'}; chips ${ds.hasBoilingChips ? 'yes' : 'no'}; pot temp ${ds.potTempC.toFixed(1)} C; head temp ${ds.headTempC.toFixed(1)} C; total distilled ${ds.totalDistilledMl.toFixed(1)} mL.`
+    : `Mixture ${ds.mixtureId}; apparatus ${ds.apparatusMode}; R=${ds.refluxRatio.toFixed(1)}; mantle ${ds.heaterPowerPct}%; water ${ds.isCondenserWaterOn ? 'on' : 'off'}; chips ${ds.hasBoilingChips ? 'yes' : 'no'}; pot temp ${ds.potTempC.toFixed(1)} C; head temp ${ds.headTempC.toFixed(1)} C; total distilled ${ds.totalDistilledMl.toFixed(1)} mL.`;
+
+  const telemetrySnapshot: LabTelemetrySnapshot = {
+    experiment: 'distillation',
+    apparatusMode: apparatusBuilder.mode,
+    isRigReady: apparatusBuilder.readyCheck.ready,
+    missingApparatusNames: apparatusBuilder.readyCheck.missingNames,
+    protocolStep: ds.protocolStep,
+    integrityScore: ds.integrityScore,
+    mixtureId: isUnknownExam ? undefined : ds.mixtureId,
+    distillationMode: ds.apparatusMode,
+    refluxRatio: Number(ds.refluxRatio.toFixed(2)),
+    heaterPowerPct: ds.heaterPowerPct,
+    potTempC: Number(ds.potTempC.toFixed(1)),
+    headTempC: Number(ds.headTempC.toFixed(1)),
+    isCondenserWaterOn: ds.isCondenserWaterOn,
+    hasBoilingChips: ds.hasBoilingChips,
+    bumpingEvents: ds.bumpingEvents,
+    uncondensedVaporLossMl: Number(ds.uncondensedVaporLossMl.toFixed(2)),
+    activeReceiver: ds.activeReceiver,
+    totalDistilledMl: Number(ds.totalDistilledMl.toFixed(1)),
+    receiversSummary: (['forerun', 'heart', 'tail'] as const).map((id) => ({
+      id,
+      label: ds.receivers[id].label,
+      volumeMl: Number(ds.receivers[id].volumeMl.toFixed(2)),
+      refractiveIndex: Number(ds.receivers[id].refractiveIndex.toFixed(4)),
+      avgHeadTempC: Number(ds.receivers[id].avgHeadTempC.toFixed(1)),
+    })),
+  };
+
+  const orchestrator = useCopilotOrchestrator({
+    experiment: 'distillation',
+    isUnknownExam,
+    apparatusBuilder,
+    onOpenApparatusDrawer,
+    onCloseApparatusDrawer,
+    resetExperiment: lab.handleDistillationReset,
+    applyExperimentSetup: (plan: CopilotWorkflowPlan) => {
+      if (plan.config.mixtureId) {
+        lab.handleDistillationSelectMixture(plan.config.mixtureId);
+      }
+      if (plan.config.apparatusMode) {
+        lab.handleDistillationSelectMode(plan.config.apparatusMode);
+      }
+      if (plan.config.refluxRatio !== undefined) {
+        lab.handleDistillationRefluxRatio(plan.config.refluxRatio);
+      }
+      if (plan.config.addBoilingChips !== false) {
+        lab.handleDistillationAddChips();
+      }
+      lab.handleDistillationSetWater(plan.config.condenserWaterOn ?? true);
+      lab.handleDistillationHeaterPower(plan.config.heaterPowerPct ?? 45);
+    },
+  });
 
   const buildSnapshot = (): LabRunPayload => {
     const s = lab.distillationState;
@@ -551,6 +760,8 @@ const DistillationRouteShell: React.FC<RouteShellProps> = ({
         experiment="distillation"
         isUnknownExam={isUnknownExam}
         telemetrySummary={copilotTelemetry}
+        telemetrySnapshot={telemetrySnapshot}
+        orchestrator={orchestrator}
         isOpen={isCopilotOpen}
         onClose={onCloseCopilot}
       />

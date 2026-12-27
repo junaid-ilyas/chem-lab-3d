@@ -473,6 +473,21 @@ export function useSaltAnalysisLab() {
     });
   }, []);
 
+  const handleSetSaltBunsenMode = useCallback((mode: 'oxidizing' | 'safety') => {
+    setSaltState((prev) => {
+      const nextAngle = mode === 'oxidizing' ? 65 : 10;
+      const currentTube = prev.tubes[prev.activeTubeIndex] || prev.tubes[0];
+      const flame = getObservedFlameEmission(currentTube.cation, nextAngle);
+      return {
+        ...prev,
+        bunsenMode: mode,
+        airVaneAngleDeg: nextAngle,
+        spectroscopyWavelengthNm: currentTube.hasFlameTested ? flame.wavelengthNm : prev.spectroscopyWavelengthNm,
+        flameLabel: currentTube.hasFlameTested ? flame.label : prev.flameLabel,
+      };
+    });
+  }, []);
+
   return {
     saltState,
     activeSaltTube,
@@ -497,5 +512,6 @@ export function useSaltAnalysisLab() {
     handleResetSaltBench,
     handleToggleSaltReagentMode,
     handleRotateSaltAirVane,
+    handleSetSaltBunsenMode,
   };
 }

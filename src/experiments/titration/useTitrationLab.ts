@@ -487,6 +487,12 @@ export function useTitrationLab() {
     }));
   }, []);
 
+  const handleSetStirring = useCallback((isStirring: boolean) => {
+    setTitrationState((prev) =>
+      prev.isStirring === isStirring ? prev : { ...prev, isStirring }
+    );
+  }, []);
+
   const handleBuretteAnchorUpdate = useCallback((anchor: BuretteAnchor) => {
     setBuretteAnchor((prev) => {
       if (
@@ -565,6 +571,7 @@ export function useTitrationLab() {
     handleApplyUnknownSample,
     handleReset,
     handleToggleStirrer,
+    handleSetStirring,
     handleBuretteAnchorUpdate,
     handleEyeLevelChange,
     markUnknownSubmitted,

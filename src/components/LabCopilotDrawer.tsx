@@ -1,16 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   BookOpenCheck,
+  CheckCircle2,
+  Hammer,
+  Info,
   Loader2,
+  Play,
   RotateCcw,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Square,
   X,
 } from 'lucide-react';
-import { apiClient, CopilotMessage } from '../services/apiClient';
+import {
+  apiClient,
+  BenchAlert,
+  CopilotLaunchMode,
+  CopilotMessage,
+  CopilotWorkflowPlan,
+  LabTelemetrySnapshot,
+} from '../services/apiClient';
 import { ExperimentType } from '../types/lab';
+import { CopilotOrchestratorController } from '../hooks/useCopilotOrchestrator';
 
 export interface LabCopilotDrawerProps {
   isOpen: boolean;
@@ -18,6 +33,8 @@ export interface LabCopilotDrawerProps {
   experiment: ExperimentType;
   isUnknownExam: boolean;
   telemetrySummary?: string;
+  telemetrySnapshot?: LabTelemetrySnapshot;
+  orchestrator?: CopilotOrchestratorController;
 }
 
 interface ChatEntry extends CopilotMessage {
@@ -25,6 +42,8 @@ interface ChatEntry extends CopilotMessage {
   followUpPrompts?: string[];
   source?: 'gemini' | 'offline_socratic';
   examSafeMode?: boolean;
+  detectedAlerts?: BenchAlert[];
+  proposedWorkflow?: CopilotWorkflowPlan;
 }
 
 const EXPERIMENT_TITLES: Record<ExperimentType, string> = {
@@ -61,27 +80,161 @@ const STARTER_CHIPS: Record<ExperimentType, string[]> = {
   ],
 };
 
+function getHistoryStorageKey(experiment: ExperimentType): string {
+  return `chemlab_copilot_history_v1_${experiment}`;
+}
+
+function loadStoredMessages(experiment: ExperimentType): ChatEntry[] {
+  if (typeof window === 'undefined' || !window.sessionStorage) return [];
+  try {
+    const raw = window.sessionStorage.getItem(getHistoryStorageKey(experiment));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is ChatEntry =>
+          item &&
+          typeof item.id === 'string' &&
+          (item.role === 'user' || item.role === 'assistant') &&
+          typeof item.content === 'string'
+      )
+      .slice(-24);
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredMessages(experiment: ExperimentType, entries: ChatEntry[]): void {
+  if (typeof window === 'undefined' || !window.sessionStorage) return;
+  try {
+    window.sessionStorage.setItem(
+      getHistoryStorageKey(experiment),
+      JSON.stringify(entries.slice(-24))
+    );
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+/**
+ * Lightweight, XSS-safe chemical formula & scientific symbol formatter.
+ * Renders common formulas, ion charges, pKa, and V_eq with proper sub/sup tags.
+ */
+const CHEM_TOKEN_REGEX =
+  /(\b(?:H2SO4|H3PO4|H2C2O4|CH3COOH|C6H5COOH|H2O|CO2|NH3|NH4OH|NH4Cl|KMnO4|NaOH|CuSO4|FeCl3|BaCl2|CaCl2|BaSO4|BaCO3|CaSO4|AgNO3|AgCl|Na2CO3|NaNO3|KNO3|Al2\(SO4\)3|ZnSO4|FeSO4|Cu\(OH\)2|Fe\(OH\)3|Al\(OH\)3|Zn\(OH\)2|Ca\(OH\)2|KAl\(SO4\)2|H2PO4-|HPO4\^?2-|MnO4-|C2O4\^?2-|CO3\^?2-|SO4\^?2-|NO3-|Cu2\+|Fe3\+|Fe2\+|Mn2\+|Al3\+|Zn2\+|Ba2\+|Ca2\+|NH4\+|Na\+|K\+|Cl-|H\+|OH-|I3-|pKa[123]?|V_eq|n_D\^20)\b)/g;
+
+function renderChemToken(token: string, key: string): React.ReactNode {
+  if (token === 'V_eq') {
+    return (
+      <span key={key} className="font-mono">
+        V<sub>eq</sub>
+      </span>
+    );
+  }
+  if (token === 'n_D^20') {
+    return (
+      <span key={key} className="font-mono">
+        n<sub>D</sub>
+        <sup>20</sup>
+      </span>
+    );
+  }
+  if (/^pKa[123]?$/.test(token)) {
+    const idx = token.slice(3);
+    return (
+      <span key={key}>
+        pK<sub>a{idx}</sub>
+      </span>
+    );
+  }
+
+  // Extract trailing charge (e.g., 2+, 3+, ^2-, +, -)
+  let body = token;
+  let charge = '';
+  const chargeMatch = token.match(/(?:\^?([23]?[+-]))$/);
+  if (chargeMatch) {
+    charge = chargeMatch[1];
+    body = token.slice(0, token.length - chargeMatch[0].length);
+  }
+
+  // Split body digits into subscripts
+  const parts = body.split(/(\d+)/);
+  return (
+    <span key={key} className="font-medium">
+      {parts.map((part, idx) =>
+        /^\d+$/.test(part) ? <sub key={idx}>{part}</sub> : <React.Fragment key={idx}>{part}</React.Fragment>
+      )}
+      {charge && <sup>{charge}</sup>}
+    </span>
+  );
+}
+
+function formatChemistryText(text: string): React.ReactNode {
+  const segments = text.split(CHEM_TOKEN_REGEX);
+  if (segments.length === 1) return text;
+  return segments.map((segment, index) => {
+    if (index % 2 === 1) {
+      return renderChemToken(segment, `chem-${index}`);
+    }
+    return <React.Fragment key={`txt-${index}`}>{segment}</React.Fragment>;
+  });
+}
+
+function getAlertStyles(severity: BenchAlert['severity']): {
+  badgeClass: string;
+  Icon: React.FC<{ className?: string }>;
+  label: string;
+} {
+  if (severity === 'hazard') {
+    return {
+      badgeClass: 'bg-red-100 border-red-300 text-red-900',
+      Icon: ShieldAlert,
+      label: 'Hazard',
+    };
+  }
+  if (severity === 'warning') {
+    return {
+      badgeClass: 'bg-amber-100 border-amber-300 text-amber-900',
+      Icon: AlertTriangle,
+      label: 'Check',
+    };
+  }
+  return {
+    badgeClass: 'bg-sky-50 border-sky-200 text-sky-900',
+    Icon: Info,
+    label: 'Tip',
+  };
+}
+
 export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
   isOpen,
   onClose,
   experiment,
   isUnknownExam,
   telemetrySummary,
+  telemetrySnapshot,
+  orchestrator,
 }) => {
-  const [messages, setMessages] = useState<ChatEntry[]>([]);
+  const [messages, setMessages] = useState<ChatEntry[]>(() => loadStoredMessages(experiment));
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  // Reset conversation when switching to a different experiment bench
+  // Restore persisted session history when switching experiment bench
   useEffect(() => {
-    setMessages([]);
+    setMessages(loadStoredMessages(experiment));
     setInputValue('');
     setErrorMessage(null);
     setIsLoading(false);
   }, [experiment]);
+
+  // Persist messages to sessionStorage whenever updated
+  useEffect(() => {
+    saveStoredMessages(experiment, messages);
+  }, [experiment, messages]);
 
   // Close drawer on Escape key
   useEffect(() => {
@@ -112,7 +265,7 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, isLoading]);
+  }, [messages, isLoading, orchestrator?.status, orchestrator?.progressPct]);
 
   const sendQuestion = async (rawQuestion: string) => {
     const question = rawQuestion.trim().slice(0, 600);
@@ -142,6 +295,7 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
         question,
         isUnknownExam,
         telemetrySummary: telemetrySummary?.slice(0, 800),
+        telemetrySnapshot,
         history: historyPayload.length > 0 ? historyPayload : undefined,
       });
 
@@ -152,6 +306,8 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
         followUpPrompts: res.followUpPrompts,
         source: res.source,
         examSafeMode: res.examSafeMode,
+        detectedAlerts: res.detectedAlerts,
+        proposedWorkflow: res.proposedWorkflow,
       };
       setMessages((prev) => [...prev, assistantEntry]);
     } catch (err) {
@@ -173,6 +329,15 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
   const handleClear = () => {
     setMessages([]);
     setErrorMessage(null);
+    saveStoredMessages(experiment, []);
+  };
+
+  const handleRunWorkflow = (
+    plan: CopilotWorkflowPlan,
+    mode: CopilotLaunchMode,
+    cardId: string
+  ) => {
+    orchestrator?.executeCopilotWorkflow(plan, mode, cardId);
   };
 
   if (!isOpen) {
@@ -180,13 +345,18 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
   }
 
   const starterChips = STARTER_CHIPS[experiment];
+  const startFromZeroChip = isUnknownExam
+    ? 'Auto-assemble the 3D apparatus rig step by step'
+    : 'Build the apparatus and start this experiment from scratch';
+
+  const isOrchestratorRunning = orchestrator?.status === 'running';
 
   return (
     <aside
       role="dialog"
       aria-label="Socratic AI Lab Copilot"
       aria-modal="false"
-      className="fixed top-0 right-0 bottom-0 z-40 w-full max-w-[390px] bg-[#f5f2e9] text-[#141416] border-l border-[#cdc7b5] shadow-2xl flex flex-col font-sans"
+      className="fixed top-0 right-0 bottom-0 z-40 w-full max-w-[400px] bg-[#f5f2e9] text-[#141416] border-l border-[#cdc7b5] shadow-2xl flex flex-col font-sans"
     >
       {/* Header */}
       <div className="px-4 py-3.5 bg-[#141416] text-[#f5f2e9] border-b border-neutral-800 shrink-0">
@@ -255,6 +425,32 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
         </div>
       )}
 
+      {/* Active Orchestrator Progress Strip (visible across lab switches or mid-assembly) */}
+      {orchestrator && orchestrator.status === 'running' && (
+        <div className="px-4 py-2.5 bg-[#141416] text-[#f5f2e9] border-b border-neutral-800 shrink-0 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[#ff936b] truncate">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span className="truncate">{orchestrator.activeStepLabel ?? 'Running bench workflow…'}</span>
+            </span>
+            <button
+              type="button"
+              onClick={orchestrator.cancelWorkflow}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-neutral-800 hover:bg-red-900/70 text-[10px] font-mono text-neutral-200 border border-neutral-700 shrink-0"
+            >
+              <Square className="w-2.5 h-2.5 fill-current" />
+              Cancel
+            </button>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-neutral-800 overflow-hidden">
+            <div
+              className="h-full bg-[#d94813] transition-all duration-300"
+              style={{ width: `${orchestrator.progressPct}%` }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Messages & Starter Chips */}
       <div
         ref={scrollRef}
@@ -267,10 +463,30 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
                 Benchside Chemistry Instructor
               </p>
               <p>
-                Ask about technique, equilibria, indicator transitions, or how to interpret your
-                live observations. I will guide your reasoning with targeted questions rather than
-                giving away the final answer.
+                Ask about technique, equilibria, live bench alerts, or tell me to{' '}
+                <span className="font-semibold text-[#141416]">
+                  {isUnknownExam
+                    ? 'auto-assemble your 3D apparatus rig'
+                    : 'build the apparatus and start an experiment from scratch'}
+                </span>
+                . I guide your reasoning with targeted Socratic questions.
               </p>
+            </div>
+
+            {/* Start From Zero Quick Action Chip */}
+            <div>
+              <p className="text-[10px] font-mono uppercase tracking-wider text-neutral-500 mb-1.5">
+                Start From Zero
+              </p>
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => void sendQuestion(startFromZeroChip)}
+                className="w-full text-left text-xs px-3 py-2.5 rounded-lg border border-[#d94813]/50 bg-[#d94813]/10 hover:bg-[#d94813]/20 text-[#141416] font-medium flex items-center gap-2 transition-colors disabled:opacity-50"
+              >
+                <Hammer className="w-3.5 h-3.5 text-[#d94813] shrink-0" />
+                <span>{startFromZeroChip}</span>
+              </button>
             </div>
 
             <div>
@@ -296,19 +512,147 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
           messages.map((entry, idx) => {
             const isUser = entry.role === 'user';
             const isLatestAssistant = !isUser && idx === messages.length - 1;
+            const workflow = entry.proposedWorkflow;
+            const isThisCardRunning =
+              isOrchestratorRunning && orchestrator?.activeCardId === entry.id;
+            const isThisCardCompleted =
+              orchestrator?.status === 'completed' && orchestrator?.activeCardId === entry.id;
+
             return (
               <div
                 key={entry.id}
                 className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
               >
+                {/* Deterministic bench alert pills */}
+                {!isUser && entry.detectedAlerts && entry.detectedAlerts.length > 0 && (
+                  <div className="mb-1.5 flex flex-wrap gap-1 max-w-[95%]">
+                    {entry.detectedAlerts.slice(0, 3).map((alert) => {
+                      const { badgeClass, Icon, label } = getAlertStyles(alert.severity);
+                      return (
+                        <span
+                          key={alert.id}
+                          title={alert.socraticHint}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-mono ${badgeClass}`}
+                        >
+                          <Icon className="w-3 h-3 shrink-0" />
+                          <span className="font-semibold uppercase">{label}:</span>
+                          <span className="truncate max-w-[230px]">{alert.summary}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <div
-                  className={`max-w-[90%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                  className={`max-w-[92%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
                     isUser
                       ? 'bg-[#141416] text-[#f5f2e9] rounded-br-sm'
                       : 'bg-[#eae5d8] border border-[#cdc7b5] text-[#141416] rounded-bl-sm'
                   }`}
                 >
-                  <p className="whitespace-pre-wrap">{entry.content}</p>
+                  <p className="whitespace-pre-wrap">
+                    {isUser ? entry.content : formatChemistryText(entry.content)}
+                  </p>
+
+                  {/* Interactive 1-Click Workflow Launch Confirmation Card */}
+                  {!isUser && workflow && orchestrator && (
+                    <div
+                      data-testid="copilot-workflow-card"
+                      className="mt-2.5 rounded-lg border border-[#cdc7b5] bg-[#f5f2e9] p-2.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider font-semibold text-[#d94813]">
+                          <Hammer className="w-3 h-3" />
+                          {workflow.examSafeAssemblyOnly
+                            ? 'Exam-Safe Rig Assembly'
+                            : `Launch Plan · ${EXPERIMENT_TITLES[workflow.targetExperiment]}`}
+                        </span>
+                        {workflow.targetExperiment !== experiment && (
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-neutral-200 text-neutral-700">
+                            Switches Lab
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="text-[11px] text-neutral-700 leading-snug">
+                        {formatChemistryText(workflow.summary)}
+                      </p>
+
+                      {isThisCardRunning ? (
+                        <div className="space-y-1.5 pt-0.5">
+                          <div className="flex items-center justify-between text-[10px] font-mono text-neutral-700">
+                            <span className="truncate pr-2">
+                              {orchestrator.activeStepLabel ?? 'Executing…'}
+                            </span>
+                            <span className="shrink-0">{orchestrator.progressPct}%</span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-[#dad5c6] overflow-hidden">
+                            <div
+                              className="h-full bg-[#d94813] transition-all duration-300"
+                              style={{ width: `${orchestrator.progressPct}%` }}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={orchestrator.cancelWorkflow}
+                            className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-neutral-400 bg-white hover:bg-red-50 hover:border-red-300 text-[11px] font-semibold text-neutral-800 transition-colors"
+                          >
+                            <Square className="w-3 h-3 fill-current text-red-600" />
+                            Cancel Assembly
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            disabled={isOrchestratorRunning}
+                            onClick={() =>
+                              handleRunWorkflow(workflow, 'build_and_start', entry.id)
+                            }
+                            className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                              workflow.defaultMode === 'build_and_start' ||
+                              workflow.examSafeAssemblyOnly
+                                ? 'bg-[#d94813] text-white hover:bg-[#b83b0e]'
+                                : 'bg-[#eae5d8] text-[#141416] border border-[#cdc7b5] hover:border-[#d94813]'
+                            }`}
+                          >
+                            <Hammer className="w-3 h-3 shrink-0" />
+                            <span>
+                              {workflow.examSafeAssemblyOnly
+                                ? 'Assemble 3D Rig'
+                                : 'Build Rig & Start'}
+                            </span>
+                          </button>
+
+                          {!workflow.examSafeAssemblyOnly && (
+                            <button
+                              type="button"
+                              disabled={isOrchestratorRunning}
+                              onClick={() =>
+                                handleRunWorkflow(workflow, 'quick_start', entry.id)
+                              }
+                              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                                workflow.defaultMode === 'quick_start'
+                                  ? 'bg-[#d94813] text-white hover:bg-[#b83b0e]'
+                                  : 'bg-[#141416] text-[#f5f2e9] hover:bg-neutral-800'
+                              }`}
+                            >
+                              <Play className="w-3 h-3 shrink-0" />
+                              <span>Just Start</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {isThisCardCompleted && (
+                        <div className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-700 pt-0.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>{orchestrator.activeStepLabel}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {!isUser && entry.source && (
                     <div className="mt-2 pt-1.5 border-t border-[#cdc7b5]/80 flex items-center justify-between gap-2 text-[10px] font-mono text-neutral-500">
                       <span>
@@ -374,7 +718,11 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
             onChange={(e) => setInputValue(e.target.value)}
             maxLength={600}
             disabled={isLoading}
-            placeholder="Ask a bench question..."
+            placeholder={
+              isUnknownExam
+                ? 'Ask a bench question or assemble rig...'
+                : 'Ask a question or "build & start acetic acid titration"...'
+            }
             aria-label="Ask the Socratic Lab Copilot a question"
             className="flex-1 min-w-0 rounded-lg border border-[#cdc7b5] bg-[#f5f2e9] px-3 py-2 text-xs text-[#141416] placeholder:text-neutral-500 focus:outline-none focus:border-[#d94813] disabled:opacity-60"
           />
@@ -392,7 +740,7 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
           </button>
         </div>
         <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono text-neutral-500">
-          <span>Socratic guidance · no direct exam spoilers</span>
+          <span>Zero-RAG telemetry · Socratic guidance</span>
           <span>{inputValue.length}/600</span>
         </div>
       </form>
