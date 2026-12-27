@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowUpRight,
   BookOpenCheck,
   CheckCircle2,
   Hammer,
@@ -127,14 +128,14 @@ const CHEM_TOKEN_REGEX =
 function renderChemToken(token: string, key: string): React.ReactNode {
   if (token === 'V_eq') {
     return (
-      <span key={key} className="font-mono">
+      <span key={key} className="font-medium">
         V<sub>eq</sub>
       </span>
     );
   }
   if (token === 'n_D^20') {
     return (
-      <span key={key} className="font-mono">
+      <span key={key} className="font-medium">
         n<sub>D</sub>
         <sup>20</sup>
       </span>
@@ -143,13 +144,12 @@ function renderChemToken(token: string, key: string): React.ReactNode {
   if (/^pKa[123]?$/.test(token)) {
     const idx = token.slice(3);
     return (
-      <span key={key}>
+      <span key={key} className="font-medium">
         pK<sub>a{idx}</sub>
       </span>
     );
   }
 
-  // Extract trailing charge (e.g., 2+, 3+, ^2-, +, -)
   let body = token;
   let charge = '';
   const chargeMatch = token.match(/(?:\^?([23]?[+-]))$/);
@@ -158,12 +158,15 @@ function renderChemToken(token: string, key: string): React.ReactNode {
     body = token.slice(0, token.length - chargeMatch[0].length);
   }
 
-  // Split body digits into subscripts
   const parts = body.split(/(\d+)/);
   return (
     <span key={key} className="font-medium">
       {parts.map((part, idx) =>
-        /^\d+$/.test(part) ? <sub key={idx}>{part}</sub> : <React.Fragment key={idx}>{part}</React.Fragment>
+        /^\d+$/.test(part) ? (
+          <sub key={idx}>{part}</sub>
+        ) : (
+          <React.Fragment key={idx}>{part}</React.Fragment>
+        )
       )}
       {charge && <sup>{charge}</sup>}
     </span>
@@ -182,30 +185,39 @@ function formatChemistryText(text: string): React.ReactNode {
 }
 
 function getAlertStyles(severity: BenchAlert['severity']): {
-  badgeClass: string;
-  Icon: React.FC<{ className?: string }>;
+  surfaceClass: string;
+  iconClass: string;
+  Icon: React.FC<{ className?: string; strokeWidth?: number; absoluteStrokeWidth?: boolean }>;
   label: string;
 } {
   if (severity === 'hazard') {
     return {
-      badgeClass: 'bg-red-100 border-red-300 text-red-900',
+      surfaceClass: 'bg-red-950/[0.06] text-red-950',
+      iconClass: 'text-red-700',
       Icon: ShieldAlert,
       label: 'Hazard',
     };
   }
   if (severity === 'warning') {
     return {
-      badgeClass: 'bg-amber-100 border-amber-300 text-amber-900',
+      surfaceClass: 'bg-amber-950/[0.07] text-amber-950',
+      iconClass: 'text-amber-700',
       Icon: AlertTriangle,
       label: 'Check',
     };
   }
   return {
-    badgeClass: 'bg-sky-50 border-sky-200 text-sky-900',
+    surfaceClass: 'bg-sky-950/[0.06] text-sky-950',
+    iconClass: 'text-sky-700',
     Icon: Info,
-    label: 'Tip',
+    label: 'Note',
   };
 }
+
+const ELEVATED_SURFACE_SHADOW =
+  '[box-shadow:0_0_0_1px_oklch(0_0_0/0.06),0_1px_2px_-1px_oklch(0_0_0/0.06),0_2px_4px_0_oklch(0_0_0/0.04)]';
+const ELEVATED_SURFACE_HOVER =
+  'hover:[box-shadow:0_0_0_1px_oklch(0_0_0/0.10),0_1px_2px_-1px_oklch(0_0_0/0.08),0_3px_6px_0_oklch(0_0_0/0.06)]';
 
 export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
   isOpen,
@@ -223,7 +235,6 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  // Restore persisted session history when switching experiment bench
   useEffect(() => {
     setMessages(loadStoredMessages(experiment));
     setInputValue('');
@@ -231,12 +242,10 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
     setIsLoading(false);
   }, [experiment]);
 
-  // Persist messages to sessionStorage whenever updated
   useEffect(() => {
     saveStoredMessages(experiment, messages);
   }, [experiment, messages]);
 
-  // Close drawer on Escape key
   useEffect(() => {
     if (!isOpen) return undefined;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -249,7 +258,6 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Focus input when opened
   useEffect(() => {
     if (isOpen) {
       const timer = window.setTimeout(() => {
@@ -260,7 +268,6 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
     return undefined;
   }, [isOpen]);
 
-  // Auto-scroll to latest message
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -350,39 +357,44 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
     : 'Build the apparatus and start this experiment from scratch';
 
   const isOrchestratorRunning = orchestrator?.status === 'running';
+  const remainingChars = 600 - inputValue.length;
 
   return (
     <aside
       role="dialog"
-      aria-label="Socratic AI Lab Copilot"
+      aria-label="Socratic Lab Copilot"
       aria-modal="false"
-      className="fixed top-0 right-0 bottom-0 z-40 w-full max-w-[400px] bg-[#f5f2e9] text-[#141416] border-l border-[#cdc7b5] shadow-2xl flex flex-col font-sans"
+      className="fixed top-0 right-0 bottom-0 z-40 w-full max-w-[420px] bg-[#f5f2e9] text-[#141416] flex flex-col font-sans [box-shadow:-1px_0_0_oklch(0_0_0/0.08),-12px_0_32px_oklch(0_0_0/0.12)]"
     >
       {/* Header */}
-      <div className="px-4 py-3.5 bg-[#141416] text-[#f5f2e9] border-b border-neutral-800 shrink-0">
-        <div className="flex items-start justify-between gap-2">
+      <header className="px-5 pt-4 pb-3.5 bg-[#141416] text-[#f5f2e9] shrink-0">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#d94813] shrink-0" />
-              <h2 className="text-sm font-bold tracking-tight truncate">
+              <Sparkles
+                className="w-4 h-4 text-[#d94813] shrink-0"
+                strokeWidth={2.25}
+                absoluteStrokeWidth
+              />
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] leading-tight truncate">
                 Socratic Lab Copilot
               </h2>
             </div>
-            <p className="text-[11px] font-mono text-neutral-400 mt-0.5 truncate">
+            <p className="text-[12.5px] text-neutral-400 mt-1 truncate">
               {EXPERIMENT_TITLES[experiment]}
             </p>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1 -me-1.5 shrink-0">
             {messages.length > 0 && (
               <button
                 type="button"
                 onClick={handleClear}
-                title="Reset conversation"
-                aria-label="Reset copilot conversation"
-                className="p-1.5 rounded-md text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
+                title="Clear conversation"
+                aria-label="Clear copilot conversation"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-4 h-4" strokeWidth={1.75} absoluteStrokeWidth />
               </button>
             )}
             <button
@@ -390,119 +402,146 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
               onClick={onClose}
               title="Close Copilot (Esc)"
               aria-label="Close Socratic Lab Copilot"
-              className="p-1.5 rounded-md text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" strokeWidth={2} absoluteStrokeWidth />
             </button>
           </div>
         </div>
 
-        {/* Mode badge */}
-        <div className="mt-2.5 flex items-center justify-between gap-2">
+        {/* Mode status row */}
+        <div className="mt-3 flex items-center justify-between gap-2">
           {isUnknownExam ? (
             <span
               data-testid="exam-safe-mode-badge"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#d94813]/20 border border-[#d94813]/60 text-[#ff936b] text-[11px] font-mono font-semibold"
+              className="inline-flex items-center gap-1.5 ps-2.5 pe-3 py-1 rounded-full bg-[#d94813]/20 text-[#ff9d78] text-[12px] font-medium [box-shadow:0_0_0_1px_oklch(0.62_0.19_38/0.45)] border border-transparent"
             >
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={2} absoluteStrokeWidth />
               Exam Safe Mode
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-800 border border-neutral-700 text-neutral-300 text-[11px] font-mono">
-              <BookOpenCheck className="w-3.5 h-3.5 text-[#d94813] shrink-0" />
+            <span className="inline-flex items-center gap-1.5 ps-2.5 pe-3 py-1 rounded-full bg-white/[0.07] text-neutral-200 text-[12px] font-medium [box-shadow:0_0_0_1px_oklch(1_0_0/0.10)] border border-transparent">
+              <BookOpenCheck
+                className="w-3.5 h-3.5 text-[#e86335] shrink-0"
+                strokeWidth={2}
+                absoluteStrokeWidth
+              />
               Guided Socratic Mode
             </span>
           )}
-          <span className="text-[10px] font-mono text-neutral-500">ESC to close</span>
+          <span className="text-[11.5px] text-neutral-500">Esc to close</span>
         </div>
-      </div>
+      </header>
 
       {/* Exam Safe Mode notice */}
       {isUnknownExam && (
-        <div className="px-4 py-2 bg-[#eae5d8] border-b border-[#cdc7b5] text-[11px] text-neutral-700 leading-snug shrink-0">
-          Unknown exam active: server-enforced guard prevents revealing concentrations,
-          equivalence volumes, ions, solutes, or mixture identities.
+        <div className="px-5 py-2.5 bg-[#eae5d8] text-[12.5px] text-neutral-800 leading-snug shrink-0">
+          Unknown exam active. Answer spoilers, preset swaps, and sample resets are locked.
         </div>
       )}
 
-      {/* Active Orchestrator Progress Strip (visible across lab switches or mid-assembly) */}
+      {/* Active Orchestrator Progress Strip */}
       {orchestrator && orchestrator.status === 'running' && (
-        <div className="px-4 py-2.5 bg-[#141416] text-[#f5f2e9] border-b border-neutral-800 shrink-0 space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[#ff936b] truncate">
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-              <span className="truncate">{orchestrator.activeStepLabel ?? 'Running bench workflow…'}</span>
+        <div className="px-5 py-3 bg-[#1d1d20] text-[#f5f2e9] shrink-0 space-y-2">
+          <div className="flex items-center justify-between gap-3 text-[12.5px]">
+            <span className="inline-flex items-center gap-2 font-medium text-[#ff9d78] min-w-0">
+              <Loader2
+                className="w-3.5 h-3.5 animate-spin shrink-0"
+                strokeWidth={2}
+                absoluteStrokeWidth
+              />
+              <span className="truncate">
+                {orchestrator.activeStepLabel ?? 'Running bench workflow…'}
+              </span>
             </span>
             <button
               type="button"
               onClick={orchestrator.cancelWorkflow}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-neutral-800 hover:bg-red-900/70 text-[10px] font-mono text-neutral-200 border border-neutral-700 shrink-0"
+              className="inline-flex items-center gap-1.5 ps-2 pe-2.5 py-1 rounded-md bg-white/10 hover:bg-red-500/25 text-[11.5px] font-medium text-neutral-100 transition-colors shrink-0 [-webkit-tap-highlight-color:transparent]"
             >
               <Square className="w-2.5 h-2.5 fill-current" />
               Cancel
             </button>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-neutral-800 overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
             <div
-              className="h-full bg-[#d94813] transition-all duration-300"
+              className="h-full rounded-full bg-[#d94813] transition-all duration-300"
               style={{ width: `${orchestrator.progressPct}%` }}
             />
           </div>
         </div>
       )}
 
-      {/* Messages & Starter Chips */}
+      {/* Scrollable conversation stream (overscroll contained) */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto px-4 py-4 space-y-3.5"
+        className="flex-1 overflow-y-auto overscroll-contain px-5 py-5 space-y-5"
       >
         {messages.length === 0 ? (
-          <div className="space-y-3">
-            <div className="rounded-xl border border-[#cdc7b5] bg-[#eae5d8]/70 p-3.5 text-xs text-neutral-800 leading-relaxed">
-              <p className="font-semibold text-[#141416] mb-1">
+          <div className="space-y-5">
+            {/* Editorial intro block — surface tone step, no hairline box */}
+            <div className="rounded-2xl bg-[#ebe6d9] p-4 space-y-1.5">
+              <p className="text-[14px] font-semibold tracking-[-0.01em] text-[#141416]">
                 Benchside Chemistry Instructor
               </p>
-              <p>
-                Ask about technique, equilibria, live bench alerts, or tell me to{' '}
-                <span className="font-semibold text-[#141416]">
+              <p className="text-[13.5px] text-neutral-700 leading-[1.55]">
+                Ask about technique, equilibria, or live bench alerts — or tell me to{' '}
+                <span className="font-medium text-[#141416]">
                   {isUnknownExam
                     ? 'auto-assemble your 3D apparatus rig'
                     : 'build the apparatus and start an experiment from scratch'}
                 </span>
-                . I guide your reasoning with targeted Socratic questions.
+                .
               </p>
             </div>
 
-            {/* Start From Zero Quick Action Chip */}
-            <div>
-              <p className="text-[10px] font-mono uppercase tracking-wider text-neutral-500 mb-1.5">
-                Start From Zero
+            {/* Start From Zero primary action */}
+            <div className="space-y-2">
+              <p className="text-[12px] font-medium text-neutral-600 px-0.5">
+                Start from zero
               </p>
               <button
                 type="button"
                 disabled={isLoading}
                 onClick={() => void sendQuestion(startFromZeroChip)}
-                className="w-full text-left text-xs px-3 py-2.5 rounded-lg border border-[#d94813]/50 bg-[#d94813]/10 hover:bg-[#d94813]/20 text-[#141416] font-medium flex items-center gap-2 transition-colors disabled:opacity-50"
+                className={`group w-full text-left text-[13.5px] ps-3.5 pe-4 py-3 rounded-xl bg-[#d94813] hover:bg-[#c23e0e] text-white font-medium flex items-center justify-between gap-3 transition-all active:scale-[0.99] motion-reduce:active:scale-100 disabled:opacity-50 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f5f2e9]`}
               >
-                <Hammer className="w-3.5 h-3.5 text-[#d94813] shrink-0" />
-                <span>{startFromZeroChip}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Hammer
+                    className="w-4 h-4 shrink-0"
+                    strokeWidth={2}
+                    absoluteStrokeWidth
+                  />
+                  <span className="leading-snug">{startFromZeroChip}</span>
+                </span>
+                <ArrowUpRight
+                  className="w-4 h-4 shrink-0 opacity-80 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"
+                  strokeWidth={2}
+                  absoluteStrokeWidth
+                />
               </button>
             </div>
 
-            <div>
-              <p className="text-[10px] font-mono uppercase tracking-wider text-neutral-500 mb-2">
-                Socratic Starter Prompts
+            {/* Socratic Starter Prompts */}
+            <div className="space-y-2">
+              <p className="text-[12px] font-medium text-neutral-600 px-0.5">
+                Suggested questions
               </p>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-2">
                 {starterChips.map((chip) => (
                   <button
                     key={chip}
                     type="button"
                     disabled={isLoading}
                     onClick={() => void sendQuestion(chip)}
-                    className="text-left text-xs px-3 py-2 rounded-lg border border-[#cdc7b5] bg-[#f5f2e9] hover:border-[#d94813] hover:bg-[#eae5d8] text-[#141416] transition-colors disabled:opacity-50"
+                    className={`group w-full text-left text-[13.5px] leading-snug px-3.5 py-2.5 rounded-xl bg-[#faf8f2] hover:bg-white text-[#141416] border border-transparent ${ELEVATED_SURFACE_SHADOW} ${ELEVATED_SURFACE_HOVER} flex items-center justify-between gap-3 transition-all active:scale-[0.99] motion-reduce:active:scale-100 disabled:opacity-50 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]`}
                   >
-                    {chip}
+                    <span>{chip}</span>
+                    <ArrowUpRight
+                      className="w-3.5 h-3.5 shrink-0 text-neutral-400 group-hover:text-[#d94813] transition-colors"
+                      strokeWidth={1.75}
+                      absoluteStrokeWidth
+                    />
                   </button>
                 ))}
               </div>
@@ -518,105 +557,127 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
             const isThisCardCompleted =
               orchestrator?.status === 'completed' && orchestrator?.activeCardId === entry.id;
 
+            if (isUser) {
+              return (
+                <div key={entry.id} className="flex justify-end">
+                  <div className="max-w-[85%] rounded-2xl bg-[#141416] text-[#f5f2e9] px-4 py-2.5 text-[14px] leading-[1.5]">
+                    <p className="whitespace-pre-wrap">{entry.content}</p>
+                  </div>
+                </div>
+              );
+            }
+
             return (
-              <div
-                key={entry.id}
-                className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
-              >
+              <div key={entry.id} className="flex flex-col items-start gap-2.5">
                 {/* Deterministic bench alert pills */}
-                {!isUser && entry.detectedAlerts && entry.detectedAlerts.length > 0 && (
-                  <div className="mb-1.5 flex flex-wrap gap-1 max-w-[95%]">
+                {entry.detectedAlerts && entry.detectedAlerts.length > 0 && (
+                  <div className="flex flex-col gap-1.5 w-full">
                     {entry.detectedAlerts.slice(0, 3).map((alert) => {
-                      const { badgeClass, Icon, label } = getAlertStyles(alert.severity);
+                      const { surfaceClass, iconClass, Icon, label } = getAlertStyles(
+                        alert.severity
+                      );
                       return (
-                        <span
+                        <div
                           key={alert.id}
                           title={alert.socraticHint}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-mono ${badgeClass}`}
+                          className={`flex items-start gap-2 px-3 py-2 rounded-xl text-[12.5px] leading-snug ${surfaceClass}`}
                         >
-                          <Icon className="w-3 h-3 shrink-0" />
-                          <span className="font-semibold uppercase">{label}:</span>
-                          <span className="truncate max-w-[230px]">{alert.summary}</span>
-                        </span>
+                          <Icon
+                            className={`w-4 h-4 shrink-0 mt-0.5 ${iconClass}`}
+                            strokeWidth={2}
+                            absoluteStrokeWidth
+                          />
+                          <p className="min-w-0">
+                            <span className="font-semibold">{label}: </span>
+                            <span>{alert.summary}</span>
+                          </p>
+                        </div>
                       );
                     })}
                   </div>
                 )}
 
+                {/* Assistant response surface (outer radius 16px, p-3.5 -> inner card radius 10px) */}
                 <div
-                  className={`max-w-[92%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
-                    isUser
-                      ? 'bg-[#141416] text-[#f5f2e9] rounded-br-sm'
-                      : 'bg-[#eae5d8] border border-[#cdc7b5] text-[#141416] rounded-bl-sm'
-                  }`}
+                  className={`w-full rounded-2xl bg-[#faf8f2] text-[#141416] p-4 border border-transparent ${ELEVATED_SURFACE_SHADOW} space-y-3`}
                 >
-                  <p className="whitespace-pre-wrap">
-                    {isUser ? entry.content : formatChemistryText(entry.content)}
+                  <p className="text-[14px] leading-[1.6] text-[#141416] whitespace-pre-wrap">
+                    {formatChemistryText(entry.content)}
                   </p>
 
-                  {/* Interactive 1-Click Workflow Launch Confirmation Card */}
-                  {!isUser && workflow && orchestrator && (
+                  {/* Interactive 1-Click Workflow Launch Confirmation Card (concentric radii) */}
+                  {workflow && orchestrator && (
                     <div
                       data-testid="copilot-workflow-card"
-                      className="mt-2.5 rounded-lg border border-[#cdc7b5] bg-[#f5f2e9] p-2.5 space-y-2"
+                      className="rounded-xl bg-[#ebe6d9] p-3 space-y-2.5"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider font-semibold text-[#d94813]">
-                          <Hammer className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#b83b0e]">
+                          <Hammer
+                            className="w-3.5 h-3.5 shrink-0"
+                            strokeWidth={2}
+                            absoluteStrokeWidth
+                          />
                           {workflow.examSafeAssemblyOnly
                             ? 'Exam-Safe Rig Assembly'
-                            : `Launch Plan · ${EXPERIMENT_TITLES[workflow.targetExperiment]}`}
+                            : EXPERIMENT_TITLES[workflow.targetExperiment]}
                         </span>
                         {workflow.targetExperiment !== experiment && (
-                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-neutral-200 text-neutral-700">
-                            Switches Lab
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#141416]/10 text-[#141416]">
+                            Switches lab
                           </span>
                         )}
                       </div>
 
-                      <p className="text-[11px] text-neutral-700 leading-snug">
+                      <p className="text-[13px] text-neutral-800 leading-snug">
                         {formatChemistryText(workflow.summary)}
                       </p>
 
                       {isThisCardRunning ? (
-                        <div className="space-y-1.5 pt-0.5">
-                          <div className="flex items-center justify-between text-[10px] font-mono text-neutral-700">
-                            <span className="truncate pr-2">
+                        <div className="space-y-2 pt-0.5">
+                          <div className="flex items-center justify-between gap-2 text-[12px] text-neutral-700">
+                            <span className="truncate">
                               {orchestrator.activeStepLabel ?? 'Executing…'}
                             </span>
-                            <span className="shrink-0">{orchestrator.progressPct}%</span>
+                            <span className="shrink-0 font-medium tabular-nums">
+                              {orchestrator.progressPct}%
+                            </span>
                           </div>
-                          <div className="h-1.5 w-full rounded-full bg-[#dad5c6] overflow-hidden">
+                          <div className="h-1.5 w-full rounded-full bg-black/10 overflow-hidden">
                             <div
-                              className="h-full bg-[#d94813] transition-all duration-300"
+                              className="h-full rounded-full bg-[#d94813] transition-all duration-300"
                               style={{ width: `${orchestrator.progressPct}%` }}
                             />
                           </div>
                           <button
                             type="button"
                             onClick={orchestrator.cancelWorkflow}
-                            className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-neutral-400 bg-white hover:bg-red-50 hover:border-red-300 text-[11px] font-semibold text-neutral-800 transition-colors"
+                            className={`w-full inline-flex items-center justify-center gap-1.5 ps-3 pe-3.5 py-2 rounded-lg bg-[#faf8f2] hover:bg-red-50 text-[12.5px] font-semibold text-[#141416] border border-transparent ${ELEVATED_SURFACE_SHADOW} transition-colors [-webkit-tap-highlight-color:transparent]`}
                           >
                             <Square className="w-3 h-3 fill-current text-red-600" />
-                            Cancel Assembly
+                            Cancel assembly
                           </button>
                         </div>
                       ) : (
-                        <div className="flex flex-col sm:flex-row gap-1.5 pt-0.5">
+                        <div className="flex flex-col sm:flex-row gap-2 pt-0.5">
                           <button
                             type="button"
                             disabled={isOrchestratorRunning}
                             onClick={() =>
                               handleRunWorkflow(workflow, 'build_and_start', entry.id)
                             }
-                            className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                            className={`flex-1 inline-flex items-center justify-center gap-1.5 ps-3 pe-3.5 py-2 rounded-lg text-[12.5px] font-semibold transition-all active:scale-[0.985] motion-reduce:active:scale-100 disabled:opacity-50 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] ${
                               workflow.defaultMode === 'build_and_start' ||
                               workflow.examSafeAssemblyOnly
                                 ? 'bg-[#d94813] text-white hover:bg-[#b83b0e]'
-                                : 'bg-[#eae5d8] text-[#141416] border border-[#cdc7b5] hover:border-[#d94813]'
+                                : `bg-[#faf8f2] text-[#141416] border border-transparent ${ELEVATED_SURFACE_SHADOW} ${ELEVATED_SURFACE_HOVER}`
                             }`}
                           >
-                            <Hammer className="w-3 h-3 shrink-0" />
+                            <Hammer
+                              className="w-3.5 h-3.5 shrink-0"
+                              strokeWidth={2}
+                              absoluteStrokeWidth
+                            />
                             <span>
                               {workflow.examSafeAssemblyOnly
                                 ? 'Assemble 3D Rig'
@@ -631,13 +692,17 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
                               onClick={() =>
                                 handleRunWorkflow(workflow, 'quick_start', entry.id)
                               }
-                              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                              className={`flex-1 inline-flex items-center justify-center gap-1.5 ps-3 pe-3.5 py-2 rounded-lg text-[12.5px] font-semibold transition-all active:scale-[0.985] motion-reduce:active:scale-100 disabled:opacity-50 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] ${
                                 workflow.defaultMode === 'quick_start'
                                   ? 'bg-[#d94813] text-white hover:bg-[#b83b0e]'
                                   : 'bg-[#141416] text-[#f5f2e9] hover:bg-neutral-800'
                               }`}
                             >
-                              <Play className="w-3 h-3 shrink-0" />
+                              <Play
+                                className="w-3.5 h-3.5 shrink-0 translate-x-[1.5px]"
+                                strokeWidth={2}
+                                absoluteStrokeWidth
+                              />
                               <span>Just Start</span>
                             </button>
                           )}
@@ -645,39 +710,50 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
                       )}
 
                       {isThisCardCompleted && (
-                        <div className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-700 pt-0.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <div className="flex items-center gap-1.5 text-[12px] font-medium text-emerald-800 pt-0.5">
+                          <CheckCircle2
+                            className="w-3.5 h-3.5 shrink-0"
+                            strokeWidth={2}
+                            absoluteStrokeWidth
+                          />
                           <span>{orchestrator.activeStepLabel}</span>
                         </div>
                       )}
                     </div>
                   )}
 
-                  {!isUser && entry.source && (
-                    <div className="mt-2 pt-1.5 border-t border-[#cdc7b5]/80 flex items-center justify-between gap-2 text-[10px] font-mono text-neutral-500">
+                  {/* Quiet source attribution without hairline divider */}
+                  {entry.source && (
+                    <div className="flex items-center justify-between gap-2 text-[11.5px] text-neutral-500 pt-0.5">
                       <span>
                         {entry.source === 'gemini' ? 'Gemini Socratic' : 'Offline Socratic'}
                       </span>
                       {entry.examSafeMode && (
-                        <span className="text-[#d94813] font-semibold">Exam-Safe</span>
+                        <span className="text-[#c23e0e] font-medium">Exam-safe guard active</span>
                       )}
                     </div>
                   )}
                 </div>
 
+                {/* Follow-up prompt suggestions */}
                 {isLatestAssistant &&
                   entry.followUpPrompts &&
                   entry.followUpPrompts.length > 0 &&
                   !isLoading && (
-                    <div className="mt-2 flex flex-wrap gap-1.5 max-w-[95%]">
+                    <div className="flex flex-col gap-1.5 w-full">
                       {entry.followUpPrompts.map((prompt) => (
                         <button
                           key={prompt}
                           type="button"
                           onClick={() => void sendQuestion(prompt)}
-                          className="text-left text-[11px] px-2.5 py-1 rounded-full border border-[#cdc7b5] bg-[#f5f2e9] hover:border-[#d94813] hover:text-[#d94813] text-neutral-700 transition-colors"
+                          className={`group w-full text-left text-[13px] leading-snug px-3.5 py-2 rounded-xl bg-[#ebe6d9]/75 hover:bg-[#faf8f2] text-neutral-800 hover:text-[#141416] border border-transparent hover:[box-shadow:0_0_0_1px_oklch(0_0_0/0.07),0_1px_2px_0_oklch(0_0_0/0.05)] flex items-center justify-between gap-2.5 transition-all active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]`}
                         >
-                          {prompt}
+                          <span>{prompt}</span>
+                          <ArrowUpRight
+                            className="w-3.5 h-3.5 shrink-0 text-neutral-400 group-hover:text-[#d94813] transition-colors"
+                            strokeWidth={1.75}
+                            absoluteStrokeWidth
+                          />
                         </button>
                       ))}
                     </div>
@@ -688,29 +764,39 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
         )}
 
         {isLoading && (
-          <div className="flex items-center gap-2 text-xs font-mono text-neutral-600 px-3 py-2 rounded-lg bg-[#eae5d8] border border-[#cdc7b5] w-fit">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#d94813]" />
-            <span>Thinking through your bench data...</span>
+          <div
+            className={`inline-flex items-center gap-2 text-[13px] text-neutral-700 px-3.5 py-2.5 rounded-xl bg-[#faf8f2] border border-transparent ${ELEVATED_SURFACE_SHADOW}`}
+          >
+            <Loader2
+              className="w-4 h-4 animate-spin text-[#d94813]"
+              strokeWidth={2}
+              absoluteStrokeWidth
+            />
+            <span>Reviewing your bench telemetry…</span>
           </div>
         )}
 
         {errorMessage && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900"
+            className="flex items-start gap-2.5 rounded-xl bg-red-950/[0.06] px-3.5 py-2.5 text-[13px] text-red-950"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
+            <AlertCircle
+              className="w-4 h-4 shrink-0 mt-0.5 text-red-700"
+              strokeWidth={2}
+              absoluteStrokeWidth
+            />
             <span>{errorMessage}</span>
           </div>
         )}
       </div>
 
-      {/* Input form */}
+      {/* Composer (concentric outer 14px / padding 6px -> inner button 8px) */}
       <form
         onSubmit={handleSubmit}
-        className="p-3 border-t border-[#cdc7b5] bg-[#eae5d8] shrink-0"
+        className="px-4 pt-3 pb-4 bg-[#ebe6d9] shrink-0"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 rounded-[14px] bg-[#faf8f2] p-1.5 border border-[#c5bea9] focus-within:border-[#d94813] focus-within:ring-2 focus-within:ring-[#d94813]/20 transition-all">
           <input
             ref={inputRef}
             type="text"
@@ -720,28 +806,39 @@ export const LabCopilotDrawer: React.FC<LabCopilotDrawerProps> = ({
             disabled={isLoading}
             placeholder={
               isUnknownExam
-                ? 'Ask a bench question or assemble rig...'
-                : 'Ask a question or "build & start acetic acid titration"...'
+                ? 'Ask a bench question or assemble rig…'
+                : 'Ask a question or "build & start titration"…'
             }
             aria-label="Ask the Socratic Lab Copilot a question"
-            className="flex-1 min-w-0 rounded-lg border border-[#cdc7b5] bg-[#f5f2e9] px-3 py-2 text-xs text-[#141416] placeholder:text-neutral-500 focus:outline-none focus:border-[#d94813] disabled:opacity-60"
+            className="flex-1 min-w-0 bg-transparent px-2.5 py-1.5 text-[14px] text-[#141416] placeholder:text-neutral-500 focus:outline-none disabled:opacity-60"
           />
           <button
             type="submit"
             disabled={isLoading || inputValue.trim().length === 0}
             aria-label="Send question"
-            className="inline-flex items-center justify-center px-3 py-2 rounded-lg bg-[#d94813] text-white hover:bg-[#b83b0e] disabled:opacity-45 disabled:cursor-not-allowed transition-colors shrink-0"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-[#d94813] text-white hover:bg-[#b83b0e] active:scale-[0.96] motion-reduce:active:scale-100 disabled:opacity-40 disabled:cursor-not-allowed transition-all shrink-0 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] focus-visible:ring-offset-1"
           >
             {isLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} absoluteStrokeWidth />
             ) : (
-              <Send className="w-4 h-4" />
+              <Send
+                className="w-4 h-4 -translate-x-[0.5px] translate-y-[0.5px] rtl:-scale-x-100"
+                strokeWidth={2}
+                absoluteStrokeWidth
+              />
             )}
           </button>
         </div>
-        <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono text-neutral-500">
-          <span>Zero-RAG telemetry · Socratic guidance</span>
-          <span>{inputValue.length}/600</span>
+
+        <div className="mt-2 px-1 flex items-center justify-between text-[11.5px] text-neutral-600">
+          <span>Enter to send</span>
+          <span
+            className={`tabular-nums ${
+              remainingChars <= 60 ? 'text-[#c23e0e] font-medium' : 'text-neutral-500'
+            }`}
+          >
+            {inputValue.length}/600
+          </span>
         </div>
       </form>
     </aside>
