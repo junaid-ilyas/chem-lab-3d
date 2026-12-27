@@ -1,7 +1,7 @@
 import React from 'react';
 import { CrystallizationState, CrystallizationSolute } from '../../types/crystallization';
 import { SOLUTE_PROFILES, calculateMaxSoluteCapacityG } from '../../services/crystallizationChemistry';
-import { Beaker, Check, Award, FileText, ChevronDown, PanelRightOpen, X } from 'lucide-react';
+import { Beaker, Check, Award, FileText, PanelRightOpen, X } from 'lucide-react';
 
 interface CrystallizationSidebarProps {
   state: CrystallizationState;
@@ -16,7 +16,6 @@ export const CrystallizationSidebar: React.FC<CrystallizationSidebarProps> = ({
   onHotFilter,
   onOpenDossier,
 }) => {
-  const [isSoluteDropdownOpen, setIsSoluteDropdownOpen] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const profile = SOLUTE_PROFILES[state.solute];
   const maxCapacityG = calculateMaxSoluteCapacityG(state.solute, state.temperatureC, state.solventVolumeMl);
@@ -106,55 +105,38 @@ export const CrystallizationSidebar: React.FC<CrystallizationSidebarProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="text-xs font-mono font-bold text-neutral-900">
-              {profile.name}
-            </div>
-            <div className="text-[10px] font-mono text-neutral-600">
-              Habit: {profile.crystalHabit}
-            </div>
-          </div>
-          <button
-            onClick={() => setIsSoluteDropdownOpen(!isSoluteDropdownOpen)}
-            className="px-2 py-1 bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 font-mono text-[10px] font-bold rounded border border-[#cdc7b5] transition-colors flex items-center gap-1 cursor-pointer"
-          >
-            <span>Change</span>
-            <ChevronDown className="w-3 h-3" />
-          </button>
+        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+          {(Object.keys(SOLUTE_PROFILES) as CrystallizationSolute[]).map((sKey) => {
+            const item = SOLUTE_PROFILES[sKey];
+            const isSelected = state.solute === sKey;
+            return (
+              <button
+                key={sKey}
+                type="button"
+                onClick={() => onSelectSolute(sKey)}
+                className={`px-2 py-1.5 text-left rounded text-[11px] font-mono border transition-colors cursor-pointer ${
+                  isSelected
+                    ? 'bg-[#141416] text-white border-[#141416] shadow-xs font-bold'
+                    : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border-[#cdc7b5]'
+                }`}
+              >
+                <div className="font-bold truncate">{item.formula}</div>
+                <div className={`text-[9px] truncate ${isSelected ? 'text-neutral-300' : 'text-neutral-600'}`}>
+                  {item.name.replace(' (Alum)', '')}
+                </div>
+              </button>
+            );
+          })}
         </div>
 
-        {isSoluteDropdownOpen && (
-          <div className="pt-2 border-t border-[#ded8c7] space-y-1">
-            {(Object.keys(SOLUTE_PROFILES) as CrystallizationSolute[]).map((sKey) => {
-              const item = SOLUTE_PROFILES[sKey];
-              return (
-                <button
-                  key={sKey}
-                  onClick={() => {
-                    onSelectSolute(sKey);
-                    setIsSoluteDropdownOpen(false);
-                  }}
-                  className={`w-full text-left p-2 rounded text-xs font-mono border transition-all cursor-pointer ${
-                    state.solute === sKey
-                      ? 'bg-[#141416] text-white border-[#141416] shadow-xs'
-                      : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border-[#cdc7b5]'
-                  }`}
-                >
-                  <div className="font-bold flex items-center justify-between">
-                    <span>{item.name}</span>
-                    <span className="text-[9px] opacity-80">{item.formula}</span>
-                  </div>
-                  <div className="text-[9px] opacity-75">{item.crystalHabit}</div>
-                </button>
-              );
-            })}
+        <div className="text-[10px] font-mono text-neutral-600 pt-1 border-t border-[#ded8c7] space-y-0.5">
+          <div>
+            Active: <span className="font-bold text-neutral-900">{profile.name}</span> · {profile.crystalHabit}
           </div>
-        )}
-
-        <div className="text-[10px] font-mono text-neutral-600 pt-1 border-t border-[#ded8c7]">
-          {profile.contaminantType === 'soluble_salt' ? 'Soluble Impurity:' : 'Insoluble Impurity:'}{' '}
-          <span className="font-semibold text-neutral-800">{profile.contaminantName}</span>
+          <div>
+            {profile.contaminantType === 'soluble_salt' ? 'Soluble Impurity:' : 'Insoluble Impurity:'}{' '}
+            <span className="font-semibold text-neutral-800">{profile.contaminantName}</span>
+          </div>
         </div>
 
         {state.solute === 'potassium_alum' && state.temperatureC > 92.5 && (
@@ -178,9 +160,17 @@ export const CrystallizationSidebar: React.FC<CrystallizationSidebarProps> = ({
             <span>HOT GRAVITY FILTRATION</span>
           </span>
           <span className={`text-[8.5px] px-1.5 py-0.2 rounded font-extrabold ${
-            state.isHotFiltered ? 'bg-emerald-600 text-white' : 'bg-[#ded8c7] text-neutral-700'
+            state.isHotFiltered
+              ? 'bg-emerald-600 text-white'
+              : profile.contaminantType === 'soluble_salt'
+              ? 'bg-sky-100 text-sky-900 border border-sky-300'
+              : 'bg-[#ded8c7] text-neutral-700'
           }`}>
-            {state.isHotFiltered ? 'COMPLETED ✓' : 'REQUIRED'}
+            {state.isHotFiltered
+              ? 'COMPLETED ✓'
+              : profile.contaminantType === 'soluble_salt'
+              ? 'OPTIONAL'
+              : 'REQUIRED'}
           </span>
         </div>
 

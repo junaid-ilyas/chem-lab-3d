@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { CrystallizationSolute, CoolingMode } from '../../types/crystallization';
 import { SOLUTE_PROFILES } from '../../services/crystallizationChemistry';
-import { Eye } from 'lucide-react';
+import { Eye, Maximize2, Minimize2 } from 'lucide-react';
 
 interface CrystalMorphologyZoomBoxProps {
   solute: CrystallizationSolute;
@@ -26,9 +26,10 @@ export const CrystalMorphologyZoomBox: React.FC<CrystalMorphologyZoomBoxProps> =
   hasColdWash = false,
   anchor,
 }) => {
+  const [isExpanded, setIsExpanded] = useState(true);
   const profile = SOLUTE_PROFILES[solute];
-  const boxWidth = 230;
-  const boxHeight = 220;
+  const boxWidth = 252;
+  const boxHeight = 216;
   const boxTop = 75;
   const boxLeft = 32;
 
@@ -37,7 +38,7 @@ export const CrystalMorphologyZoomBox: React.FC<CrystalMorphologyZoomBoxProps> =
 
   const targetX = anchor ? anchor.x : boxAnchorX + 90;
   const targetY = anchor ? anchor.y : boxAnchorY + 60;
-  const isLineVisible = anchor ? anchor.visible : true;
+  const isLineVisible = isExpanded && (anchor ? anchor.visible : true);
 
   const midX = (boxAnchorX + targetX) / 2;
   const pathD = `M ${boxAnchorX} ${boxAnchorY} L ${midX} ${boxAnchorY} L ${targetX} ${targetY}`;
@@ -48,6 +49,28 @@ export const CrystalMorphologyZoomBox: React.FC<CrystalMorphologyZoomBoxProps> =
       ? 200 + growthProgress * 2200 // Large gem prisms up to 2.4 mm
       : 50 + growthProgress * 450 // Fine microcrystals around 500 microns
   );
+
+  if (!isExpanded) {
+    return (
+      <button
+        type="button"
+        onClick={() => setIsExpanded(true)}
+        className="absolute top-[75px] left-8 z-20 pointer-events-auto select-none rounded-lg border-2 border-neutral-900 bg-[#f5f2e9] hover:bg-[#eae5d8] shadow-lg flex items-center gap-2 px-2.5 py-1.5 font-mono text-xs transition-colors cursor-pointer"
+        title="Expand crystal morphology microscope"
+        aria-label="Expand crystal morphology microscope"
+      >
+        <Eye className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+        <span className="font-bold text-neutral-800 text-[10.5px]">40X:</span>
+        <span className="font-extrabold text-sky-800 text-[10.5px]">
+          {profile.crystalHabit.split(' ')[0]}
+        </span>
+        <span className="text-[9.5px] font-bold bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded border border-amber-300 tabular-nums">
+          {crystallizedMassG.toFixed(1)} g
+        </span>
+        <Maximize2 className="w-3 h-3 text-neutral-600 shrink-0" />
+      </button>
+    );
+  }
 
   return (
     <>
@@ -68,32 +91,43 @@ export const CrystalMorphologyZoomBox: React.FC<CrystalMorphologyZoomBoxProps> =
         </svg>
       )}
 
-      {/* Microscope Viewport Inset Box (Styled in cohesive vintage parchment laboratory aesthetic) */}
+      {/* Microscope Viewport Inset Box (Concentric radius: outer 16px = inner 6px + 10px padding) */}
       <div
         className="absolute top-[75px] left-8 z-20 pointer-events-auto select-none"
         style={{ width: `${boxWidth}px` }}
       >
         <div
-          className="bg-[#f5f2e9] technical-border rounded-xl border-2 border-neutral-900 shadow-2xl p-3 select-none pointer-events-auto"
+          className="bg-[#f5f2e9] technical-border rounded-2xl border-2 border-neutral-900 p-2.5 select-none pointer-events-auto"
           style={{
-            boxShadow: '0 16px 28px -8px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.1)',
+            boxShadow: '0 16px 28px -8px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.08)',
           }}
         >
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-[#ded8c7] pb-1.5 mb-1.5">
-            <div className="flex items-center gap-1.5 font-bold text-neutral-900">
-              <Eye className="w-3.5 h-3.5 text-sky-700" />
-              <span className="text-[10px] font-mono uppercase tracking-wider text-neutral-900">
+          {/* Single-line Header */}
+          <div className="flex items-center justify-between gap-2 border-b border-[#ded8c7] pb-1.5 mb-2">
+            <div className="flex items-center gap-1.5 min-w-0 font-bold text-neutral-900">
+              <Eye className="w-3.5 h-3.5 text-sky-700 shrink-0" strokeWidth={2} />
+              <span className="text-[10px] font-mono uppercase tracking-wide text-neutral-900 whitespace-nowrap truncate">
                 CRYSTAL MORPHOLOGY
               </span>
             </div>
-            <span className="text-[9px] font-mono text-neutral-800 font-bold bg-[#eae5d8] px-1.5 py-0.5 rounded border border-[#cdc7b5]">
-              MAG 40X
-            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-[9px] font-mono text-neutral-800 font-bold bg-[#eae5d8] px-1.5 py-0.5 rounded border border-[#cdc7b5] whitespace-nowrap leading-none tabular-nums">
+                40X
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsExpanded(false)}
+                className="w-5 h-5 inline-flex items-center justify-center rounded hover:bg-neutral-800/10 text-neutral-600 hover:text-neutral-950 transition-colors cursor-pointer shrink-0"
+                title="Shrink crystal morphology inset"
+                aria-label="Shrink crystal morphology inset"
+              >
+                <Minimize2 className="w-3 h-3" strokeWidth={2} />
+              </button>
+            </div>
           </div>
 
           {/* Microscopic Circular Aperture Viewport (Dark Polarized Chamber) */}
-          <div className="w-full h-36 rounded-lg relative overflow-hidden flex items-center justify-center border border-[#cdc7b5] bg-[#0c1222] shadow-inner">
+          <div className="w-full h-36 rounded-md relative overflow-hidden flex items-center justify-center border border-[#cdc7b5] bg-[#0c1222] shadow-inner">
             {/* Ambient polarized illumination background */}
             <div
               className="absolute inset-0 opacity-70 pointer-events-none"

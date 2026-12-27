@@ -1,4 +1,5 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { PrecipitateInfo } from '../../types/salt';
 import { useDraggablePill } from '../../hooks/useDraggablePill';
 
@@ -26,8 +27,9 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
   dragContainerRef,
 }) => {
   const boxRef = useRef<HTMLDivElement>(null);
-  const boxWidth = 205;
-  const boxHeight = 185;
+  const [isExpanded, setIsExpanded] = useState(true);
+  const boxWidth = 228;
+  const boxHeight = 192;
   const {
     position,
     positionStyle,
@@ -35,6 +37,7 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
     onPointerMove,
     onPointerUp,
     onPointerCancel,
+    onClick,
   } = useDraggablePill({
     enabled: true,
     containerRef: dragContainerRef,
@@ -50,13 +53,59 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
 
   const targetX = anchor ? anchor.x : boxAnchorX + 90;
   const targetY = anchor ? anchor.y : boxAnchorY + 60;
-  const isLineVisible = anchor ? anchor.visible : true;
+  const isLineVisible = isExpanded && (anchor ? anchor.visible : true);
 
   // Intermediate dog-leg path for technical laboratory drafting leader line
   const midX = (boxAnchorX + targetX) / 2;
   const pathD = `M ${boxAnchorX} ${boxAnchorY} L ${midX} ${boxAnchorY} L ${targetX} ${targetY}`;
 
   const meniscusBottomPct = Math.min(95, Math.max(12, (fluidVolumeMl / 10.0) * 100));
+  const activePrecipitates =
+    precipitates && precipitates.length > 0
+      ? precipitates
+      : precipitate
+      ? [precipitate]
+      : [];
+  const formulaLabel = hasEffervescence
+    ? effervescenceGas?.split(' ')[0] || 'CO₂↑'
+    : activePrecipitates.length > 0
+    ? activePrecipitates.map((p) => p.formula).join(' + ')
+    : 'None';
+
+  if (!isExpanded) {
+    return (
+      <div
+        ref={boxRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onClick={(e) => onClick(e, () => setIsExpanded(true))}
+        className="absolute top-[75px] left-8 z-20 pointer-events-auto select-none cursor-grab active:cursor-grabbing touch-none"
+        style={positionStyle}
+        title="Expand precipitate macro inset"
+      >
+        <div className="bg-[#141416] text-white rounded-lg border-2 border-neutral-900 shadow-lg px-2.5 py-1.5 flex items-center gap-2 font-mono text-[11px]">
+          <span className="font-bold text-neutral-300">{hasEffervescence ? 'GAS' : 'PPT'}:</span>
+          <span className="font-extrabold text-amber-400 max-w-[130px] truncate">{formulaLabel}</span>
+          <span className="text-[9.5px] text-sky-400 font-bold bg-sky-950/70 px-1.5 py-0.5 rounded border border-sky-800/50 whitespace-nowrap">
+            {fluidVolumeMl.toFixed(1)} mL
+          </span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsExpanded(true);
+            }}
+            className="p-0.5 rounded hover:bg-neutral-800 text-neutral-300 hover:text-white transition-colors"
+            aria-label="Expand precipitate macro inset"
+          >
+            <Maximize2 className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -88,6 +137,22 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
         style={{ width: `${boxWidth}px`, ...positionStyle }}
       >
         <div className="bg-[#141416] rounded-xl border-2 border-neutral-900 shadow-2xl overflow-hidden p-2.5">
+          {/* Compact Top Header Bar with Shrink Button */}
+          <div className="flex items-center justify-between mb-1.5 text-[9.5px] font-mono text-neutral-300">
+            <span className="font-bold uppercase tracking-wider text-neutral-400 truncate">
+              {tubeLabel}
+            </span>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => setIsExpanded(false)}
+              className="p-0.5 rounded hover:bg-neutral-800 text-neutral-400 hover:text-white transition-colors shrink-0"
+              title="Shrink macro inset"
+              aria-label="Shrink macro inset"
+            >
+              <Minimize2 className="w-3 h-3" />
+            </button>
+          </div>
           {/* Microscope Viewport Aperture */}
           <div
             className="w-full h-38 rounded-lg relative overflow-hidden flex items-center justify-center border border-neutral-800 transition-colors duration-500"
@@ -231,24 +296,32 @@ export const PrecipitateZoomBox: React.FC<PrecipitateZoomBoxProps> = ({
 
           {/* Micro Caption Typography matching Design Reference */}
           <div className="mt-2 text-left font-mono space-y-0.5">
-            <div className="flex items-center justify-between text-xs font-bold text-white tracking-wide">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="shrink-0">{hasEffervescence ? 'GAS //' : 'PPT //'}</span>
-                <span className="text-amber-400 font-extrabold truncate">
-                  {hasEffervescence
-                    ? (effervescenceGas?.split(' ')[0] || 'CO₂↑')
-                    : precipitates && precipitates.length > 0
-                    ? precipitates.map((p) => p.formula).join(' + ')
-                    : (precipitate ? precipitate.formula : 'None')}
+            <div className="flex items-center justify-between gap-1.5 text-[11px] font-bold text-white tracking-tight">
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="shrink-0 text-neutral-300">{hasEffervescence ? 'GAS //' : 'PPT //'}</span>
+                <span
+                  className="text-amber-400 font-extrabold truncate"
+                  title={formulaLabel}
+                >
+                  {formulaLabel}
                 </span>
               </div>
-              <div className="text-[10px] text-sky-400 font-bold bg-sky-950/60 px-1.5 py-0.2 rounded border border-sky-800/40">
-                VOL // {fluidVolumeMl.toFixed(1)} mL
+              <div className="text-[9px] text-sky-400 font-bold bg-sky-950/70 px-1.5 py-0.5 rounded border border-sky-800/50 whitespace-nowrap shrink-0 tabular-nums">
+                {fluidVolumeMl.toFixed(1)} mL
               </div>
             </div>
-            <div className="text-[10px] font-mono uppercase tracking-wider text-neutral-400 font-medium truncate">
+            <div
+              className="text-[9.5px] font-mono uppercase tracking-wider text-neutral-400 font-medium truncate"
+              title={
+                activePrecipitates.length > 1
+                  ? activePrecipitates.map((p) => p.name).join(' + ')
+                  : undefined
+              }
+            >
               {hasEffervescence
                 ? `[BRISK EFFERVESCENCE] ${effervescenceGas || 'Gas Evolution'}`
+                : activePrecipitates.length > 1
+                ? activePrecipitates.map((p) => p.name).join(' + ')
                 : precipitate
                 ? `${precipitate.texture} ${precipitate.name}`
                 : tubeLabel}

@@ -46,116 +46,107 @@ export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
   onResetBench,
 }) => {
   return (
-    <footer className="h-24 bg-[#ede8dc] border-t-2 border-[#cdc7b5] flex items-stretch px-4 py-2 select-none z-30 shrink-0">
-      {/* Left: Reagent Carousel & Burner Control Section */}
-      <div className="flex-1 flex flex-col justify-between pr-4 border-r border-[#cdc7b5]">
-        {/* Subtitle Header */}
-        <div className="text-[11px] font-mono font-bold text-neutral-600 tracking-wider flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span>Reagent Carousel &amp; Burner Control</span>
-            <span className="text-neutral-400">·</span>
-            <span className="text-neutral-700">S-02</span>
-          </div>
-
-          <span className="text-[9px] font-mono text-neutral-500 uppercase">
-            Click reagent to dispense drops into active test tube
-          </span>
+    <footer className="min-h-20 bg-[#eae5d8] border-t border-[#cdc7b5] px-3.5 py-2 flex items-center justify-between gap-3 select-none z-30 shrink-0 overflow-x-auto">
+      {/* Left: Reagent Carousel & Addition Mode */}
+      <div className="flex flex-col gap-1.5 shrink-0">
+        <div className="text-[10px] font-mono uppercase tracking-wider font-bold text-neutral-600 flex items-center gap-1.5 whitespace-nowrap">
+          <span>Reagent Carousel</span>
+          <span className="text-neutral-400">·</span>
+          <span className="text-neutral-700">S-02</span>
+          <span className="text-neutral-400">·</span>
+          <span className="text-neutral-500">Mode: {reagentMode.toUpperCase()}</span>
         </div>
 
-        {/* Reagent Actuator Buttons & Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1">
           {REAGENTS.map((reagent) => (
             <button
               key={reagent.id}
+              type="button"
               onClick={() => onAddReagent(reagent.id)}
-              className="px-3.5 py-2 bg-[#fdfbf7] hover:bg-white text-neutral-900 border-2 border-[#cdc7b5] active:border-neutral-900 rounded-lg shadow-sm hover:shadow active:scale-95 transition-all text-xs font-mono font-bold tracking-wide flex items-center justify-center cursor-pointer"
+              className="h-9 px-2.5 bg-[#fdfbf7] hover:bg-white text-neutral-900 border border-[#cdc7b5] active:border-neutral-900 rounded-md shadow-2xs transition-colors text-[11px] font-mono font-bold inline-flex items-center justify-center whitespace-nowrap shrink-0 leading-none cursor-pointer"
               title={`Add ${reagent.label} (${reagentMode}) to active test tube`}
             >
               {reagent.label}
             </button>
           ))}
 
-          {/* DROPWISE ↔ EXCESS Physical Lever Switch */}
-          <div className="flex flex-col items-center ml-1 border-l border-[#cdc7b5] pl-2.5">
-            <span className="text-[8.5px] font-mono uppercase tracking-wider text-neutral-600 font-bold mb-0.5">
-              {reagentMode.toUpperCase()}
-            </span>
-            <button
-              onClick={onToggleReagentMode}
-              className="relative w-11 h-5.5 bg-[#ded8c7] rounded-full p-0.5 border border-[#cdc7b5] cursor-pointer shadow-inner transition-colors"
-              title="Toggle Dropwise vs Excess reagent addition"
-            >
-              <div
-                className={`w-4.5 h-4.5 rounded-full bg-[#141416] shadow-sm transform transition-transform duration-150 ${
-                  reagentMode === 'excess' ? 'translate-x-5.5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-            <div className="flex justify-between w-full text-[7px] font-mono text-neutral-500 font-semibold mt-0.5">
-              <span>DROP</span>
-              <span>EXCESS</span>
-            </div>
-          </div>
+          <div className="h-6 w-px bg-[#cdc7b5] mx-1 shrink-0" />
 
-          {/* Dedicated Interactive Flame Test Wand Actuator Button */}
+          {/* DROPWISE ↔ EXCESS Mode Toggle Button (Uniform h-9) */}
           <button
-            onClick={onTriggerFlameTest}
-            disabled={isFlameTesting}
-            className={`ml-2 px-3.5 py-2 rounded-lg border-2 font-mono text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer ${
-              isFlameTesting
-                ? 'bg-amber-600 text-white border-amber-700'
-                : 'bg-[#141416] hover:bg-neutral-800 text-amber-300 border-neutral-900 active:scale-95'
+            type="button"
+            onClick={onToggleReagentMode}
+            className={`h-9 px-3 rounded-md border text-[11px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 leading-none transition-colors cursor-pointer ${
+              reagentMode === 'excess'
+                ? 'bg-[#141416] text-amber-300 border-[#141416]'
+                : 'bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-800 border-[#cdc7b5]'
             }`}
-            title="Auto-run full flame test sequence (dip deep into tube & hold in flame)"
+            title="Toggle Dropwise vs Excess reagent addition"
           >
-            <Flame className="w-4 h-4 text-amber-400" />
-            <span>{isFlameTesting ? 'BURNING...' : 'AUTO FLAME TEST'}</span>
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                reagentMode === 'excess' ? 'bg-amber-400' : 'bg-emerald-600'
+              }`}
+            />
+            <span>{reagentMode === 'excess' ? 'EXCESS' : 'DROPWISE'}</span>
           </button>
-
-          {/* Quick Guidance Pill */}
-          <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#ded8c7] border border-[#cdc7b5] text-[10px] font-mono text-neutral-700 font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-            <span>Or drag wand freely into any tube</span>
-          </div>
         </div>
       </div>
 
-      {/* Middle: Bunsen Air Vane Rotary Control */}
-      <div className="w-52 px-4 flex flex-col justify-between items-center border-r border-[#cdc7b5]">
-        <div className="text-[10px] font-mono uppercase font-bold tracking-wider text-neutral-600 text-center leading-tight">
-          BUNSEN AIR VANE <br />
+      {/* Middle: Flame Spectroscopy & Bunsen Air Vane */}
+      <div className="flex flex-col gap-1.5 px-3 border-l border-r border-[#cdc7b5] shrink-0">
+        <div className="text-[10px] font-mono uppercase font-bold tracking-wider text-neutral-600 flex items-center gap-1.5 whitespace-nowrap">
+          <span>Bunsen &amp; Flame</span>
+          <span className="text-neutral-400">·</span>
           <span
             className={`font-black ${
               bunsenMode === 'oxidizing' ? 'text-sky-700' : 'text-amber-700'
             }`}
           >
-            ({bunsenMode === 'oxidizing' ? 'OXIDIZING · BLUE' : 'SAFETY · YELLOW'})
+            {bunsenMode === 'oxidizing' ? 'OXIDIZING' : 'SAFETY'}
           </span>
         </div>
 
-        {/* Interactive Rotary Dial */}
-        <button
-          onClick={onRotateAirVane}
-          className="w-10 h-10 rounded-full bg-[#141416] border-2 border-neutral-800 shadow-md flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 transition-all relative group"
-          title="Click to rotate Bunsen air vane (toggles between yellow safety flame & roaring blue oxidizing flame)"
-        >
-          {/* Dial position indicator notch */}
-          <div
-            className="w-1 h-3.5 bg-amber-400 rounded-full absolute top-1 transition-transform duration-200"
-            style={{ transform: `rotate(${airVaneAngleDeg}deg)`, transformOrigin: '50% 16px' }}
-          />
-          <Flame
-            className={`w-3.5 h-3.5 transition-colors ${
-              bunsenMode === 'oxidizing' ? 'text-sky-400' : 'text-amber-400'
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onTriggerFlameTest}
+            disabled={isFlameTesting}
+            className={`h-9 ps-2.5 pe-3 rounded-md border font-mono text-[11px] font-bold uppercase inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 leading-none transition-colors cursor-pointer ${
+              isFlameTesting
+                ? 'bg-amber-600 text-white border-amber-700'
+                : 'bg-[#141416] hover:bg-neutral-800 text-amber-300 border-[#141416]'
             }`}
-          />
-        </button>
+            title="Auto-run full flame test sequence (dip into tube & hold in flame)"
+          >
+            <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" strokeWidth={2} />
+            <span>{isFlameTesting ? 'BURNING…' : 'FLAME TEST'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onRotateAirVane}
+            className="h-9 ps-2.5 pe-3 rounded-md bg-[#ded8c7] hover:bg-[#d3ccba] text-neutral-900 border border-[#cdc7b5] font-mono text-[11px] font-bold uppercase inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 leading-none transition-colors cursor-pointer"
+            title="Rotate Bunsen air vane (toggles between yellow safety flame & roaring blue oxidizing flame)"
+          >
+            <span
+              className="w-4 h-4 rounded-full bg-[#141416] inline-flex items-center justify-center relative shrink-0"
+              aria-hidden="true"
+            >
+              <span
+                className="w-0.5 h-2 bg-amber-400 rounded-full absolute top-0.5 transition-transform duration-200"
+                style={{ transform: `rotate(${airVaneAngleDeg}deg)`, transformOrigin: '50% 6px' }}
+              />
+            </span>
+            <span>AIR VANE</span>
+          </button>
+        </div>
       </div>
 
       {/* Right: High-Contrast Spectroscopic Wavelength & Ion Readout Box + Reset */}
-      <div className="flex shrink-0 items-center gap-2 ml-3">
-        <div className="w-56 h-16 shrink-0 bg-[#141416] text-white flex items-center justify-center gap-2 px-2 py-1 rounded-lg shadow-inner">
-          <div className="flex shrink-0 items-baseline gap-1 font-mono font-black tracking-tight text-white tabular-nums">
+      <div className="flex shrink-0 items-center gap-2.5">
+        <div className="h-14 min-w-52 shrink-0 bg-[#141416] technical-border-dark text-white flex items-center justify-center gap-3 px-4 rounded-md shadow-inner">
+          <div className="flex shrink-0 items-baseline gap-1 font-mono font-black tracking-tight text-white tabular-nums whitespace-nowrap">
             {isFlameTested ? (
               wavelengthNm > 0 ? (
                 <>
@@ -163,7 +154,7 @@ export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
                   <span className="text-[10px] font-normal text-neutral-400">nm</span>
                 </>
               ) : (
-                <span className="text-sm font-bold text-sky-300">NO FLARE</span>
+                <span className="text-xs font-bold text-sky-300">NO FLARE</span>
               )
             ) : (
               <>
@@ -175,13 +166,13 @@ export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
 
           <span className="h-7 w-px shrink-0 bg-neutral-700" aria-hidden="true" />
 
-          <div className="min-w-0 truncate text-[12px] font-mono font-black tracking-wide text-[#ea580c]">
+          <div className="min-w-0 truncate text-xs font-mono font-black tracking-wide text-[#ea580c] whitespace-nowrap">
             {isUnknownMode ? (
               <span className="text-amber-400 text-[10px] font-bold uppercase tracking-wider">
-                UNKNOWN · TEST IN PROGRESS
+                UNKNOWN EXAM
               </span>
             ) : cation === 'none' ? (
-              <span className="text-sky-300 text-[10px] font-bold">BLANK (DISTILLED H₂O)</span>
+              <span className="text-sky-300 text-[10px] font-bold">BLANK H₂O</span>
             ) : (
               <>
                 <span>{cation}</span>
@@ -204,11 +195,13 @@ export const ReagentCarouselBar: React.FC<ReagentCarouselBarProps> = ({
 
         {onResetBench && (
           <button
+            type="button"
             onClick={onResetBench}
-            className="p-2.5 text-neutral-700 hover:text-neutral-900 bg-[#ded8c7] hover:bg-[#d3ccba] border border-[#cdc7b5] rounded-lg transition-colors cursor-pointer"
+            className="h-9 w-9 inline-flex items-center justify-center text-neutral-700 hover:text-neutral-900 bg-[#ded8c7] hover:bg-[#d3ccba] border border-[#cdc7b5] rounded-md transition-colors cursor-pointer shrink-0"
             title="Reset all 4 test tubes & Salt Analysis bench"
+            aria-label="Reset all 4 test tubes & Salt Analysis bench"
           >
-            <RotateCcw className="w-4 h-4" />
+            <RotateCcw className="w-4 h-4 shrink-0" strokeWidth={2} />
           </button>
         )}
       </div>
