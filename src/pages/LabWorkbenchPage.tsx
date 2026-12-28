@@ -1027,7 +1027,7 @@ export const LabWorkbenchPage: React.FC = () => {
 
             <div>
               <label htmlFor="save-modal-password" className="block text-xs font-medium mb-1">
-                Password
+                Password {modalMode === 'register' ? '(10+ chars or 8+ mixed)' : ''}
               </label>
               <input
                 id="save-modal-password"

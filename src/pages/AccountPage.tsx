@@ -1,34 +1,93 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  Activity,
+  AlertTriangle,
   ArrowRight,
   Bookmark,
   Check,
   Database,
   Download,
   KeyRound,
+  Laptop,
   LogOut,
   Pencil,
   ShieldCheck,
   Trash2,
   User as UserIcon,
+  X,
 } from 'lucide-react';
+import { ModalDialog } from '../components/ModalDialog';
 import { SiteFooter } from '../components/SiteFooter';
 import { SiteNavbar } from '../components/SiteNavbar';
 import { EXPERIMENT_CATALOG } from '../constants/experiments';
 import { useAuth } from '../context/AuthContext';
-import { apiClient, LabRunRecord, SavedRigRecord } from '../services/apiClient';
+import {
+  apiClient,
+  AuthAuditEventType,
+  AuthAuditLogRecord,
+  LabRunRecord,
+  SavedRigRecord,
+  SessionPublic,
+} from '../services/apiClient';
 import { exportRunsToCsv } from '../services/runArchiveHelpers';
 import { ExperimentType } from '../types/lab';
 
+function formatDeviceLabel(userAgent: string): string {
+  if (!userAgent || userAgent === 'Unknown client') return 'Browser Session';
+  let browser = 'Browser';
+  if (/Edg\//i.test(userAgent)) browser = 'Edge';
+  else if (/Chrome\//i.test(userAgent)) browser = 'Chrome';
+  else if (/Firefox\//i.test(userAgent)) browser = 'Firefox';
+  else if (/Safari\//i.test(userAgent) && !/Chrome\//i.test(userAgent)) browser = 'Safari';
+  else if (/node|undici/i.test(userAgent)) return 'API Client';
+
+  let os = '';
+  if (/Windows/i.test(userAgent)) os = 'Windows';
+  else if (/Mac OS X|Macintosh/i.test(userAgent)) os = 'macOS';
+  else if (/Android/i.test(userAgent)) os = 'Android';
+  else if (/iPhone|iPad/i.test(userAgent)) os = 'iOS';
+  else if (/Linux/i.test(userAgent)) os = 'Linux';
+
+  return os ? `${browser} on ${os}` : browser;
+}
+
+const AUDIT_EVENT_LABELS: Record<AuthAuditEventType, { label: string; tone: 'ok' | 'warn' | 'err' }> = {
+  register: { label: 'Account registered', tone: 'ok' },
+  login_success: { label: 'Signed in', tone: 'ok' },
+  login_failed: { label: 'Failed sign-in attempt', tone: 'warn' },
+  account_locked: { label: 'Account temporarily locked', tone: 'err' },
+  password_changed: { label: 'Password changed', tone: 'ok' },
+  password_reset: { label: 'Password reset', tone: 'ok' },
+  session_revoked: { label: 'Device session revoked', tone: 'warn' },
+  logout_all: { label: 'Signed out all devices', tone: 'warn' },
+  email_verified: { label: 'Email verified', tone: 'ok' },
+  role_updated: { label: 'Account role updated', tone: 'ok' },
+  account_deleted: { label: 'Account deleted', tone: 'err' },
+};
+
 export const AccountPage: React.FC = () => {
-  const { user, storageMode, loading, logout, enterGuestMode, updateProfile, changePassword } = useAuth();
+  const {
+    user,
+    storageMode,
+    loading,
+    logout,
+    logoutAll,
+    enterGuestMode,
+    updateProfile,
+    changePassword,
+    deleteAccount,
+  } = useAuth();
   const navigate = useNavigate();
 
   const [runs, setRuns] = useState<LabRunRecord[]>([]);
   const [rigs, setRigs] = useState<SavedRigRecord[]>([]);
+  const [sessions, setSessions] = useState<SessionPublic[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuthAuditLogRecord[]>([]);
   const [loadingRuns, setLoadingRuns] = useState(false);
   const [deletingRigId, setDeletingRigId] = useState<string | null>(null);
+  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
+  const [logoutAllBusy, setLogoutAllBusy] = useState(false);
 
   // Edit Display Name state
   const [editingName, setEditingName] = useState(false);
@@ -43,10 +102,18 @@ export const AccountPage: React.FC = () => {
   const [pwBusy, setPwBusy] = useState(false);
   const [pwFeedback, setPwFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Delete Account modal state
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   useEffect(() => {
     if (!user) {
       setRuns([]);
       setRigs([]);
+      setSessions([]);
+      setAuditLogs([]);
       setNameInput('');
       return;
     }
@@ -56,11 +123,15 @@ export const AccountPage: React.FC = () => {
     Promise.all([
       apiClient.listLabRuns().catch(() => ({ runs: [] as LabRunRecord[] })),
       apiClient.listSavedRigs().catch(() => ({ rigs: [] as SavedRigRecord[] })),
+      apiClient.listSessions().catch(() => ({ sessions: [] as SessionPublic[] })),
+      apiClient.listAuditLogs().catch(() => ({ logs: [] as AuthAuditLogRecord[] })),
     ])
-      .then(([runRes, rigRes]) => {
+      .then(([runRes, rigRes, sessionRes, auditRes]) => {
         if (!cancelled) {
           setRuns(runRes.runs);
           setRigs(rigRes.rigs);
+          setSessions(sessionRes.sessions);
+          setAuditLogs(auditRes.logs);
         }
       })
       .finally(() => {
@@ -84,9 +155,43 @@ export const AccountPage: React.FC = () => {
     return counts;
   }, [runs]);
 
+  const refreshSecurityData = async () => {
+    const [sessionRes, auditRes] = await Promise.all([
+      apiClient.listSessions().catch(() => ({ sessions: [] as SessionPublic[] })),
+      apiClient.listAuditLogs().catch(() => ({ logs: [] as AuthAuditLogRecord[] })),
+    ]);
+    setSessions(sessionRes.sessions);
+    setAuditLogs(auditRes.logs);
+  };
+
   const handleSignOut = async () => {
     await logout();
     navigate('/');
+  };
+
+  const handleSignOutAll = async () => {
+    setLogoutAllBusy(true);
+    try {
+      await logoutAll();
+      navigate('/');
+    } finally {
+      setLogoutAllBusy(false);
+    }
+  };
+
+  const handleRevokeSession = async (session: SessionPublic) => {
+    setRevokingSessionId(session.id);
+    try {
+      await apiClient.revokeSession(session.id);
+      if (session.isCurrent) {
+        await logout();
+        navigate('/');
+        return;
+      }
+      await refreshSecurityData();
+    } finally {
+      setRevokingSessionId(null);
+    }
   };
 
   const handleUpdateName = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -135,8 +240,9 @@ export const AccountPage: React.FC = () => {
       setConfirmPassword('');
       setPwFeedback({
         type: 'ok',
-        text: 'Password updated. Other active sessions were signed out.',
+        text: 'Password updated. Active session rotated and other sessions signed out.',
       });
+      await refreshSecurityData();
     } catch (err) {
       setPwFeedback({
         type: 'err',
@@ -144,6 +250,26 @@ export const AccountPage: React.FC = () => {
       });
     } finally {
       setPwBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setDeleteError(null);
+    if (!deletePassword) {
+      setDeleteError('Enter your current password to confirm deletion.');
+      return;
+    }
+    setDeleteBusy(true);
+    try {
+      await deleteAccount(deletePassword);
+      setDeleteModalOpen(false);
+      setDeletePassword('');
+      navigate('/');
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Unable to delete account.');
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -309,7 +435,9 @@ export const AccountPage: React.FC = () => {
 
                   <div className="rounded-lg bg-[#eae5d8] border border-[#cdc7b5] p-3.5">
                     <dt className="text-xs font-mono text-neutral-600">Email Address</dt>
-                    <dd className="font-semibold text-xs sm:text-sm text-[#141416] mt-1 break-words">{user.email}</dd>
+                    <dd className="font-semibold text-xs sm:text-sm text-[#141416] mt-1 break-words">
+                      {user.email}
+                    </dd>
                   </div>
 
                   <div className="rounded-lg bg-[#eae5d8] border border-[#cdc7b5] p-3.5">
@@ -343,7 +471,7 @@ export const AccountPage: React.FC = () => {
                           {storageMode === 'mongodb' ? 'MongoDB Persistence Active' : 'In-Memory Dev Store'}
                         </strong>
                         {storageMode === 'mongodb'
-                          ? 'Your account and saved lab runs persist in MongoDB.'
+                          ? 'Your account, sessions, and saved lab runs persist in MongoDB.'
                           : 'Set MONGODB_URI in .env to persist accounts across server restarts.'}
                       </div>
                     </div>
@@ -351,8 +479,9 @@ export const AccountPage: React.FC = () => {
                     <div className="flex items-start gap-2.5 rounded-lg bg-[#eae5d8] border border-[#cdc7b5] p-3">
                       <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-[#141416] block">HTTP-Only Cookie Session</strong>
-                        Signed-in session uses a 7-day HTTP-only cookie with scrypt password hashing.
+                        <strong className="text-[#141416] block">Hardened Cookie &amp; CSRF Defense</strong>
+                        Sliding 7-day / 30-day max HTTP-only session with scrypt (N=32768) hashing,
+                        automatic token rotation, and double-submit CSRF protection.
                       </div>
                     </div>
                   </div>
@@ -381,6 +510,74 @@ export const AccountPage: React.FC = () => {
               </div>
             </section>
 
+            {/* Active Sessions / Devices */}
+            <section className="rounded-2xl border border-[#cdc7b5] bg-[#f5f2e9] p-6 sm:p-7 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Laptop className="w-4 h-4 text-[#d94813]" />
+                  <h2 className="text-base font-bold text-[#141416]">
+                    Active Sessions &amp; Devices ({loadingRuns ? '...' : sessions.length})
+                  </h2>
+                </div>
+                {sessions.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={logoutAllBusy}
+                    onClick={() => void handleSignOutAll()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-300 bg-red-50 text-xs font-semibold text-red-900 hover:bg-red-100 disabled:opacity-50 transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    {logoutAllBusy ? 'Signing out...' : 'Sign Out All Devices'}
+                  </button>
+                )}
+              </div>
+
+              {sessions.length === 0 ? (
+                <p className="text-xs text-neutral-700 rounded-xl border border-[#cdc7b5] bg-[#eae5d8] p-4">
+                  No active device sessions found.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#cdc7b5] rounded-xl border border-[#cdc7b5] bg-[#eae5d8] overflow-hidden">
+                  {sessions.map((session) => (
+                    <div
+                      key={session.id}
+                      className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-[#141416]">
+                            {formatDeviceLabel(session.userAgent)}
+                          </span>
+                          {session.isCurrent && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-[11px] font-semibold text-emerald-900">
+                              Current device
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs font-mono text-neutral-600">
+                          IP {session.ipPrefix} &middot; Last active{' '}
+                          {new Date(session.lastActiveAt).toLocaleString()}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={revokingSessionId === session.id}
+                        onClick={() => void handleRevokeSession(session)}
+                        className="px-3 py-1.5 rounded-lg border border-[#cdc7b5] bg-[#f5f2e9] text-xs font-semibold text-neutral-800 hover:border-red-300 hover:text-red-900 disabled:opacity-50 transition-colors shrink-0"
+                      >
+                        {revokingSessionId === session.id
+                          ? 'Revoking...'
+                          : session.isCurrent
+                            ? 'Sign Out'
+                            : 'Revoke'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
             {/* Change Password */}
             <section className="rounded-2xl border border-[#cdc7b5] bg-[#f5f2e9] p-6 sm:p-7 space-y-4">
               <div className="flex items-center gap-2">
@@ -388,7 +585,8 @@ export const AccountPage: React.FC = () => {
                 <h2 className="text-base font-bold text-[#141416]">Change Password</h2>
               </div>
               <p className="text-xs text-neutral-700">
-                Updating your password keeps this browser signed in and invalidates any other active sessions.
+                Use 10+ characters (letter + number/symbol) or 8+ with upper, lower, and a number or
+                symbol. Updating rotates this session token and signs out all other devices.
               </p>
 
               <form onSubmit={handleChangePassword} noValidate className="space-y-4">
@@ -410,7 +608,7 @@ export const AccountPage: React.FC = () => {
                   </div>
                   <div>
                     <label htmlFor="acct-new-pw" className="block text-xs font-medium text-neutral-800 mb-1">
-                      New Password (min. 8 chars)
+                      New Password
                     </label>
                     <input
                       id="acct-new-pw"
@@ -467,6 +665,57 @@ export const AccountPage: React.FC = () => {
                   {pwBusy ? 'Updating Password...' : 'Update Password'}
                 </button>
               </form>
+            </section>
+
+            {/* Recent Security Activity */}
+            <section className="rounded-2xl border border-[#cdc7b5] bg-[#f5f2e9] p-6 sm:p-7 space-y-4">
+              <div className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-[#d94813]" />
+                <h2 className="text-base font-bold text-[#141416]">
+                  Recent Security Activity ({loadingRuns ? '...' : auditLogs.length})
+                </h2>
+              </div>
+
+              {auditLogs.length === 0 ? (
+                <p className="text-xs text-neutral-700 rounded-xl border border-[#cdc7b5] bg-[#eae5d8] p-4">
+                  No security events logged yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#cdc7b5] rounded-xl border border-[#cdc7b5] bg-[#eae5d8] overflow-hidden max-h-72 overflow-y-auto overscroll-contain">
+                  {auditLogs.slice(0, 15).map((entry) => {
+                    const meta = AUDIT_EVENT_LABELS[entry.event] ?? {
+                      label: entry.event,
+                      tone: 'ok' as const,
+                    };
+                    const badgeClass =
+                      meta.tone === 'err'
+                        ? 'bg-red-100 text-red-900 border-red-300'
+                        : meta.tone === 'warn'
+                          ? 'bg-amber-100 text-amber-900 border-amber-300'
+                          : 'bg-emerald-100 text-emerald-900 border-emerald-300';
+                    return (
+                      <div
+                        key={entry.id}
+                        className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold shrink-0 ${badgeClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                          {entry.detail && (
+                            <span className="text-neutral-700 truncate">{entry.detail}</span>
+                          )}
+                        </div>
+                        <span className="font-mono text-[11px] text-neutral-600 shrink-0 tabular-nums">
+                          {entry.ipPrefix} &middot; {new Date(entry.timestamp).toLocaleString()}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
 
             {/* Saved Apparatus Rigs */}
@@ -559,6 +808,106 @@ export const AccountPage: React.FC = () => {
                 ))}
               </div>
             </section>
+
+            {/* Danger Zone — Self-Service Account Deletion */}
+            <section className="rounded-2xl border border-red-300 bg-red-50/70 p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1 max-w-xl">
+                <div className="flex items-center gap-2 text-red-900">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <h2 className="text-base font-bold">Delete Account</h2>
+                </div>
+                <p className="text-xs text-red-900/90 leading-relaxed">
+                  Permanently removes your account, active device sessions, saved lab runs, and
+                  saved apparatus rigs. This action cannot be undone.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDeletePassword('');
+                  setDeleteError(null);
+                  setDeleteModalOpen(true);
+                }}
+                className="px-4 py-2 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold transition-colors shrink-0"
+              >
+                Delete Account
+              </button>
+            </section>
+
+            <ModalDialog
+              isOpen={deleteModalOpen}
+              onClose={() => setDeleteModalOpen(false)}
+              ariaLabelledBy="delete-account-modal-title"
+              className="w-[calc(100vw-2rem)] max-w-md"
+            >
+              <div className="bg-[#f5f2e9] border border-[#cdc7b5] rounded-2xl p-6 space-y-4 text-[#141416]">
+                <div className="flex items-start justify-between gap-3 border-b border-[#cdc7b5] pb-3">
+                  <div>
+                    <h2 id="delete-account-modal-title" className="text-base font-bold text-red-900">
+                      Confirm Account Deletion
+                    </h2>
+                    <p className="text-xs text-neutral-700 mt-0.5">
+                      Enter your current password to permanently delete {user.email}.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteModalOpen(false)}
+                    aria-label="Close delete account dialog"
+                    className="p-1 text-neutral-600 hover:text-neutral-950"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <form onSubmit={handleDeleteAccount} noValidate className="space-y-3">
+                  <div>
+                    <label
+                      htmlFor="delete-account-password"
+                      className="block text-xs font-medium text-neutral-800 mb-1"
+                    >
+                      Current Password
+                    </label>
+                    <input
+                      id="delete-account-password"
+                      type="password"
+                      required
+                      value={deletePassword}
+                      onChange={(e) => setDeletePassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3 py-2 text-sm text-[#141416] focus:outline-none focus:border-red-700"
+                    />
+                  </div>
+
+                  {deleteError && (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900"
+                    >
+                      {deleteError}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setDeleteModalOpen(false)}
+                      className="px-3.5 py-2 rounded-lg border border-[#cdc7b5] bg-[#eae5d8] text-xs font-semibold text-neutral-800 hover:bg-[#ded8c7]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={deleteBusy}
+                      className="px-4 py-2 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold disabled:opacity-60"
+                    >
+                      {deleteBusy ? 'Deleting...' : 'Permanently Delete'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </ModalDialog>
           </>
         ) : (
           <div className="rounded-xl border border-[#cdc7b5] bg-[#f5f2e9] p-6 text-sm text-neutral-700">

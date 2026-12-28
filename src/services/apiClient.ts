@@ -1,16 +1,51 @@
-import { AcidType, ExperimentType, FlowMode, IndicatorType } from '../types/lab';
+import { AIReportData, AcidType, ExperimentType, FlowMode, IndicatorType } from '../types/lab';
 import { CrystallizationSolute, CoolingMode, FiltrationStatus } from '../types/crystallization';
 import { BinaryMixtureId, DistillationApparatusMode, ReceiverCutId } from '../types/distillation';
 import { BunsenAirMode } from '../types/salt';
 
 export type StorageMode = 'mongodb' | 'memory';
+export type UserRole = 'student' | 'instructor' | 'admin';
 
 export interface UserPublic {
   id: string;
   name: string;
   email: string;
-  role: 'student';
+  role: UserRole;
   createdAt: string;
+  emailVerifiedAt?: string | null;
+}
+
+export interface SessionPublic {
+  id: string;
+  createdAt: string;
+  lastActiveAt: string;
+  userAgent: string;
+  ipPrefix: string;
+  isCurrent: boolean;
+}
+
+export type AuthAuditEventType =
+  | 'register'
+  | 'login_success'
+  | 'login_failed'
+  | 'account_locked'
+  | 'password_changed'
+  | 'password_reset'
+  | 'session_revoked'
+  | 'logout_all'
+  | 'email_verified'
+  | 'role_updated'
+  | 'account_deleted';
+
+export interface AuthAuditLogRecord {
+  id: string;
+  userId: string | null;
+  email?: string;
+  event: AuthAuditEventType;
+  timestamp: string;
+  ipPrefix: string;
+  userAgent: string;
+  detail?: string;
 }
 
 export interface LabRunPayload {
@@ -216,14 +251,64 @@ export interface CopilotResponsePayload {
   proposedWorkflow?: CopilotWorkflowPlan;
 }
 
+const CSRF_COOKIE_NAME = 'chemlab_csrf';
+const MUTATING_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
+
+function readCookie(name: string): string | null {
+  if (typeof document === 'undefined' || !document.cookie) return null;
+  const parts = document.cookie.split(';');
+  for (const part of parts) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      const val = part.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(val);
+      } catch {
+        return val;
+      }
+    }
+  }
+  return null;
+}
+
+async function getCsrfToken(): Promise<string | null> {
+  const existing = readCookie(CSRF_COOKIE_NAME);
+  if (existing && /^[a-f0-9]{64}$/i.test(existing)) {
+    return existing;
+  }
+  try {
+    const res = await fetch('/api/auth/csrf', {
+      method: 'GET',
+      credentials: 'same-origin',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => ({}))) as { csrfToken?: string };
+    return typeof data.csrfToken === 'string' ? data.csrfToken : readCookie(CSRF_COOKIE_NAME);
+  } catch {
+    return null;
+  }
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init?.headers as Record<string, string> | undefined) ?? {}),
+  };
+
+  if (MUTATING_METHODS.has(method)) {
+    const csrfToken = await getCsrfToken();
+    if (csrfToken) {
+      headers['X-CSRF-Token'] = csrfToken;
+    }
+  }
+
   const res = await fetch(url, {
     credentials: 'same-origin',
     ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
+    headers,
   });
 
   const data = await res.json().catch(() => ({}));
@@ -271,6 +356,43 @@ export const apiClient = {
     return requestJson<{ ok: boolean }>('/api/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  },
+
+  listSessions(): Promise<{ sessions: SessionPublic[] }> {
+    return requestJson<{ sessions: SessionPublic[] }>('/api/auth/sessions', {
+      method: 'GET',
+    });
+  },
+
+  revokeSession(sessionId: string): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>(
+      `/api/auth/sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  logoutAll(): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>('/api/auth/logout-all', { method: 'POST' });
+  },
+
+  listAuditLogs(): Promise<{ logs: AuthAuditLogRecord[] }> {
+    return requestJson<{ logs: AuthAuditLogRecord[] }>('/api/auth/audit-logs', {
+      method: 'GET',
+    });
+  },
+
+  deleteAccount(currentPassword: string): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>('/api/auth/me', {
+      method: 'DELETE',
+      body: JSON.stringify({ currentPassword }),
+    });
+  },
+
+  evaluateTitration(payload: Record<string, unknown>): Promise<AIReportData> {
+    return requestJson<AIReportData>('/api/ai/evaluate-titration', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 

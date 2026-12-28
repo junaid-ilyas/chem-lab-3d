@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getStore, initDatabase } from './config/database';
 import { attachAuth } from './middleware/authMiddleware';
+import { csrfProtection } from './middleware/csrfMiddleware';
 import { globalErrorHandler } from './middleware/errorHandler';
 import { aiRouter } from './routes/aiRoutes';
 import { authRouter } from './routes/authRoutes';
@@ -12,10 +13,55 @@ import { savedRigRouter } from './routes/savedRigRoutes';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 
+function parseTrustProxy(): boolean | number | string {
+  const raw = process.env.TRUST_PROXY?.trim().toLowerCase();
+  if (!raw) return 1;
+  if (raw === 'false' || raw === '0') return false;
+  if (raw === 'true') return true;
+  const parsed = Number(raw);
+  if (Number.isInteger(parsed) && parsed >= 0) return parsed;
+  return raw;
+}
+
+function buildContentSecurityPolicy(isProd: boolean): string {
+  if (!isProd) {
+    return [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' data: blob:",
+      "connect-src 'self' ws: wss: http: https:",
+      "worker-src 'self' blob:",
+      "frame-ancestors 'self'",
+      "base-uri 'self'",
+    ].join('; ');
+  }
+
+  return [
+    "default-src 'self'",
+    "script-src 'self' blob:",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com data:",
+    "img-src 'self' data: blob:",
+    "connect-src 'self'",
+    "worker-src 'self' blob:",
+    "frame-ancestors 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+  ].join('; ');
+}
+
 function securityHeaders(_req: Request, res: Response, next: NextFunction): void {
+  const isProd = process.env.NODE_ENV === 'production';
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Content-Security-Policy', buildContentSecurityPolicy(isProd));
+  if (isProd) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 }
 
@@ -23,6 +69,7 @@ export async function createApp(): Promise<Express> {
   await initDatabase();
 
   const app = express();
+  app.set('trust proxy', parseTrustProxy());
   app.disable('x-powered-by');
   app.use(securityHeaders);
   app.use(express.json({ limit: '100kb' }));
@@ -36,6 +83,9 @@ export async function createApp(): Promise<Express> {
       storageMode: store.storageMode,
     });
   });
+
+  // CSRF defense for all API routes (issues token on GET, verifies Origin + double-submit on mutations)
+  app.use('/api', csrfProtection);
 
   // API Routes
   app.use('/api/ai', aiRouter);

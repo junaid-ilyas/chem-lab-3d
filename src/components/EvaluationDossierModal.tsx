@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, AlertTriangle, Sparkles, BookOpen, ShieldCheck, Download } from 'lucide-react';
 import { AIReportData, TitrationState } from '../types/lab';
+import { apiClient } from '../services/apiClient';
 import {
   ACID_PROFILES,
   calculateEquivalenceVolume,
@@ -91,10 +92,8 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
         ? 'CH3COOH (aq) + NaOH (aq) → CH3COONa (aq) + H2O (l) [Net: CH3COOH + OH- → CH3COO- + H2O]'
         : 'HCl (aq) + NaOH (aq) → NaCl (aq) + H2O (l) [Net: H+ + OH- → H2O]';
 
-    fetch('/api/ai/evaluate-titration', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    apiClient
+      .evaluateTitration({
         acidType: titrationState.acidType,
         experimentName: experimentTitle,
         analyte: `${titrationState.acidVolume.toFixed(2)} mL of ${titrationState.acidConcentration.toFixed(3)} M ${acidProfile.formula} (${acidProfile.name})`,
@@ -120,11 +119,6 @@ export const EvaluationDossierModal: React.FC<EvaluationDossierModalProps> = ({
           `Meniscus eye-level alignment: ${titrationState.isEyeLevelAligned ? 'True orthogonal (0.0° zero parallax)' : `Tilted (${titrationState.viewingAngle ? (titrationState.viewingAngle > 0 ? '+' : '') + titrationState.viewingAngle.toFixed(1) : '0.0'}° parallax distortion)`}`,
           `Final dispensed titrant: ${titrationState.dispensedVolume.toFixed(2)} mL`,
         ],
-      }),
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
       })
       .then((data) => {
         if (isMounted) {

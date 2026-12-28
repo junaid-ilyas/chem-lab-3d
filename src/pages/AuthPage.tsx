@@ -207,7 +207,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
 
               <div className="space-y-1">
                 <label htmlFor="auth-password" className="block text-xs font-medium text-neutral-800">
-                  Password {isRegister ? '(min. 8 characters)' : ''}
+                  Password {isRegister ? '(10+ chars or 8+ mixed)' : ''}
                 </label>
                 <input
                   id="auth-password"
