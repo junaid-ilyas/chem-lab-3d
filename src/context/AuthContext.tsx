@@ -1,5 +1,18 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiClient, StorageMode, UserPublic } from '../services/apiClient';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  apiClient,
+  setUnauthorizedHandler,
+  StorageMode,
+  UserPublic,
+} from '../services/apiClient';
 
 const GUEST_STORAGE_KEY = 'chemlab_guest_mode';
 
@@ -31,10 +44,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
   const [loading, setLoading] = useState(true);
+  const authEpochRef = useRef(0);
 
   const refreshSession = useCallback(async () => {
+    const epoch = authEpochRef.current;
     try {
-      const res = await apiClient.getMe();
+      let res = await apiClient.getMe();
+      if (epoch !== authEpochRef.current) return;
+
+      if (!res.user && res.needsRefresh) {
+        try {
+          res = await apiClient.refreshTokens();
+        } catch {
+          if (epoch !== authEpochRef.current) return;
+          setUser(null);
+          return;
+        }
+        if (epoch !== authEpochRef.current) return;
+      }
+
       setUser(res.user);
       setStorageMode(res.storageMode);
       if (res.user) {
@@ -46,10 +74,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
     } catch {
+      if (epoch !== authEpochRef.current) return;
       setUser(null);
     } finally {
-      setLoading(false);
+      if (epoch === authEpochRef.current) {
+        setLoading(false);
+      }
     }
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      authEpochRef.current += 1;
+      setUser(null);
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+    };
   }, []);
 
   useEffect(() => {
@@ -58,9 +99,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await apiClient.login({ email, password });
+    authEpochRef.current += 1;
     setUser(res.user);
     setStorageMode(res.storageMode);
     setIsGuest(false);
+    setLoading(false);
     try {
       window.sessionStorage.removeItem(GUEST_STORAGE_KEY);
     } catch {
@@ -70,9 +113,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const register = useCallback(async (name: string, email: string, password: string) => {
     const res = await apiClient.register({ name, email, password });
+    authEpochRef.current += 1;
     setUser(res.user);
     setStorageMode(res.storageMode);
     setIsGuest(false);
+    setLoading(false);
     try {
       window.sessionStorage.removeItem(GUEST_STORAGE_KEY);
     } catch {
@@ -81,11 +126,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(async () => {
+    authEpochRef.current += 1;
     try {
       await apiClient.logout();
     } finally {
+      authEpochRef.current += 1;
       setUser(null);
       setIsGuest(false);
+      setLoading(false);
       try {
         window.sessionStorage.removeItem(GUEST_STORAGE_KEY);
       } catch {
@@ -95,7 +143,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const updateProfile = useCallback(async (name: string) => {
+    const epoch = authEpochRef.current;
     const res = await apiClient.updateProfile(name);
+    if (epoch !== authEpochRef.current) return;
     setUser(res.user);
     setStorageMode(res.storageMode);
   }, []);
@@ -106,8 +156,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const deleteAccount = useCallback(async (currentPassword: string) => {
     await apiClient.deleteAccount(currentPassword);
+    authEpochRef.current += 1;
     setUser(null);
     setIsGuest(false);
+    setLoading(false);
     try {
       window.sessionStorage.removeItem(GUEST_STORAGE_KEY);
     } catch {
@@ -124,26 +176,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        storageMode,
-        isGuest,
-        loading,
-        login,
-        register,
-        logout,
-        updateProfile,
-        changePassword,
-        deleteAccount,
-        enterGuestMode,
-        refreshSession,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const contextValue = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      storageMode,
+      isGuest,
+      loading,
+      login,
+      register,
+      logout,
+      updateProfile,
+      changePassword,
+      deleteAccount,
+      enterGuestMode,
+      refreshSession,
+    }),
+    [
+      user,
+      storageMode,
+      isGuest,
+      loading,
+      login,
+      register,
+      logout,
+      updateProfile,
+      changePassword,
+      deleteAccount,
+      enterGuestMode,
+      refreshSession,
+    ]
   );
+
+  return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;
 };
 
 export function useAuth(): AuthContextValue {

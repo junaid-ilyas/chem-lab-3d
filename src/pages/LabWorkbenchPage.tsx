@@ -859,38 +859,55 @@ export const LabWorkbenchPage: React.FC = () => {
   const handleModalAuthSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setAuthError(null);
-    if (modalMode === 'register' && authName.trim().length < 2) {
-      setAuthError('Enter a student name of at least 2 characters.');
-      return;
-    }
-    if (!authEmail.includes('@')) {
-      setAuthError('Enter a valid email address.');
-      return;
-    }
-    if (authPassword.length < (modalMode === 'register' ? 8 : 1)) {
-      setAuthError(
-        modalMode === 'register' ? 'Password must be at least 8 characters.' : 'Enter your password.'
-      );
-      return;
+
+    const alreadySignedIn = Boolean(user);
+    if (!alreadySignedIn) {
+      if (modalMode === 'register' && authName.trim().length < 2) {
+        setAuthError('Enter a student name of at least 2 characters.');
+        return;
+      }
+      if (!authEmail.includes('@')) {
+        setAuthError('Enter a valid email address.');
+        return;
+      }
+      if (authPassword.length < (modalMode === 'register' ? 8 : 1)) {
+        setAuthError(
+          modalMode === 'register' ? 'Password must be at least 8 characters.' : 'Enter your password.'
+        );
+        return;
+      }
     }
 
     setAuthBusy(true);
+    let authenticated = alreadySignedIn;
     try {
-      if (modalMode === 'register') {
-        await register(authName.trim(), authEmail.trim(), authPassword);
-      } else {
-        await login(authEmail.trim(), authPassword);
+      if (!alreadySignedIn) {
+        if (modalMode === 'register') {
+          await register(authName.trim(), authEmail.trim(), authPassword);
+        } else {
+          await login(authEmail.trim(), authPassword);
+        }
+        authenticated = true;
+        setAuthPassword('');
       }
       const snapshotToSave = pendingSnapshot;
-      setPendingSnapshot(null);
-      setAuthPassword('');
       if (snapshotToSave) {
         setSaveState('saving');
         await apiClient.createLabRun(snapshotToSave);
         setSaveState('saved');
       }
+      setPendingSnapshot(null);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
+      if (authenticated) {
+        setSaveState('error');
+      }
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : authenticated
+            ? 'Signed in, but could not save the lab run. Please retry.'
+            : 'Authentication failed.'
+      );
     } finally {
       setAuthBusy(false);
     }
@@ -960,86 +977,97 @@ export const LabWorkbenchPage: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex rounded-lg bg-[#eae5d8] border border-[#cdc7b5] p-0.5 text-xs font-medium">
+          {!user && (
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex rounded-lg bg-[#eae5d8] border border-[#cdc7b5] p-0.5 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => setModalMode('register')}
+                  className={`px-3 py-1 rounded-md ${
+                    modalMode === 'register' ? 'bg-[#141416] text-white' : 'text-neutral-700'
+                  }`}
+                >
+                  Register
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalMode('login')}
+                  className={`px-3 py-1 rounded-md ${
+                    modalMode === 'login' ? 'bg-[#141416] text-white' : 'text-neutral-700'
+                  }`}
+                >
+                  Sign in
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => setModalMode('register')}
-                className={`px-3 py-1 rounded-md ${
-                  modalMode === 'register' ? 'bg-[#141416] text-white' : 'text-neutral-700'
-                }`}
+                onClick={handleFillDemoInModal}
+                className="text-xs font-semibold text-[#d94813] hover:underline"
               >
-                Register
-              </button>
-              <button
-                type="button"
-                onClick={() => setModalMode('login')}
-                className={`px-3 py-1 rounded-md ${
-                  modalMode === 'login' ? 'bg-[#141416] text-white' : 'text-neutral-700'
-                }`}
-              >
-                Sign in
+                Fill demo
               </button>
             </div>
-            <button
-              type="button"
-              onClick={handleFillDemoInModal}
-              className="text-xs font-semibold text-[#d94813] hover:underline"
-            >
-              Fill demo
-            </button>
-          </div>
+          )}
 
           <form onSubmit={handleModalAuthSubmit} noValidate className="space-y-3">
-            {modalMode === 'register' && (
-              <div>
-                <label htmlFor="save-modal-name" className="block text-xs font-medium mb-1">
-                  Student Name
-                </label>
-                <input
-                  id="save-modal-name"
-                  type="text"
-                  required
-                  value={authName}
-                  onChange={(e) => setAuthName(e.target.value)}
-                  aria-describedby={authError ? 'save-modal-error' : undefined}
-                  placeholder="Alex Student"
-                  className="lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3 py-2 text-sm"
-                />
-              </div>
+            {user ? (
+              <p className="text-xs text-neutral-700 rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3 py-2">
+                Signed in as <strong>{user.email}</strong>. Your lab snapshot is still waiting to
+                be saved.
+              </p>
+            ) : (
+              <>
+                {modalMode === 'register' && (
+                  <div>
+                    <label htmlFor="save-modal-name" className="block text-xs font-medium mb-1">
+                      Student Name
+                    </label>
+                    <input
+                      id="save-modal-name"
+                      type="text"
+                      required
+                      value={authName}
+                      onChange={(e) => setAuthName(e.target.value)}
+                      aria-describedby={authError ? 'save-modal-error' : undefined}
+                      placeholder="Alex Student"
+                      className="lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3 py-2 text-sm"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="save-modal-email" className="block text-xs font-medium mb-1">
+                    Email Address
+                  </label>
+                  <input
+                    id="save-modal-email"
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    aria-describedby={authError ? 'save-modal-error' : undefined}
+                    placeholder="alex@university.edu"
+                    className="lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="save-modal-password" className="block text-xs font-medium mb-1">
+                    Password {modalMode === 'register' ? '(10+ chars or 8+ mixed)' : ''}
+                  </label>
+                  <input
+                    id="save-modal-password"
+                    type="password"
+                    required
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    aria-describedby={authError ? 'save-modal-error' : undefined}
+                    placeholder="••••••••"
+                    className="lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3 py-2 text-sm"
+                  />
+                </div>
+              </>
             )}
-
-            <div>
-              <label htmlFor="save-modal-email" className="block text-xs font-medium mb-1">
-                Email Address
-              </label>
-              <input
-                id="save-modal-email"
-                type="email"
-                required
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-                aria-describedby={authError ? 'save-modal-error' : undefined}
-                placeholder="alex@university.edu"
-                className="lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="save-modal-password" className="block text-xs font-medium mb-1">
-                Password {modalMode === 'register' ? '(10+ chars or 8+ mixed)' : ''}
-              </label>
-              <input
-                id="save-modal-password"
-                type="password"
-                required
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                aria-describedby={authError ? 'save-modal-error' : undefined}
-                placeholder="••••••••"
-                className="lab-input w-full rounded-lg border border-[#cdc7b5] bg-[#eae5d8] px-3 py-2 text-sm"
-              />
-            </div>
 
             <div
               id="save-modal-error"
@@ -1060,7 +1088,11 @@ export const LabWorkbenchPage: React.FC = () => {
               className="w-full py-2.5 rounded-lg bg-[#141416] text-white text-sm font-semibold hover:bg-neutral-800 disabled:opacity-60 flex items-center justify-center gap-2"
             >
               {authBusy && <Loader2 className="w-4 h-4 animate-spin" />}
-              {modalMode === 'register' ? 'Create Account & Save Run' : 'Sign In & Save Run'}
+              {user
+                ? 'Retry Save Run'
+                : modalMode === 'register'
+                  ? 'Create Account & Save Run'
+                  : 'Sign In & Save Run'}
             </button>
           </form>
         </div>

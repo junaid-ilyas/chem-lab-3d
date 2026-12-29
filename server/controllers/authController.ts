@@ -1,24 +1,33 @@
+import crypto from 'node:crypto';
 import { Request, Response } from 'express';
 import { getStore } from '../config/database';
 import {
   AuthenticatedRequest,
-  clearSessionCookie,
-  setSessionCookie,
+  REFRESH_COOKIE_NAME,
+  clearAuthCookies,
+  parseCookieHeader,
+  setAccessCookie,
+  setAuthCookies,
 } from '../middleware/authMiddleware';
 import { ensureCsrfCookie } from '../middleware/csrfMiddleware';
 import {
   ChangePasswordSchema,
   DeleteAccountSchema,
   LoginSchema,
+  REFRESH_FAMILY_ABSOLUTE_TTL_MS,
+  REFRESH_TOKEN_TTL_SEC,
   RegisterSchema,
   UpdateProfileSchema,
-  generateSessionToken,
+  UserRecord,
   getDummyPasswordHash,
   hashPassword,
-  hashSessionToken,
+  hashToken,
   needsPasswordRehash,
+  signAccessToken,
+  signRefreshToken,
   toPublicUser,
   verifyPassword,
+  verifyRefreshToken,
 } from '../models/authModels';
 
 function sendLockoutResponse(res: Response, lockedUntilIso: string, nowMs: number): Response {
@@ -30,6 +39,35 @@ function sendLockoutResponse(res: Response, lockedUntilIso: string, nowMs: numbe
   return res.status(429).json({
     error: 'Account temporarily locked due to repeated failed sign-in attempts. Please try again later.',
   });
+}
+
+async function issueNewTokenFamily(res: Response, user: UserRecord): Promise<void> {
+  const store = getStore();
+  const publicUser = toPublicUser(user);
+  const nowMs = Date.now();
+  const familyId = crypto.randomUUID();
+  const familyAbsoluteExpiresAt = new Date(nowMs + REFRESH_FAMILY_ABSOLUTE_TTL_MS);
+  const refreshExpiresMs = Math.min(
+    nowMs + REFRESH_TOKEN_TTL_SEC * 1000,
+    familyAbsoluteExpiresAt.getTime()
+  );
+  const refreshExpiresAt = new Date(refreshExpiresMs);
+
+  const [accessToken, refreshToken] = await Promise.all([
+    signAccessToken(publicUser),
+    signRefreshToken(user.id, familyId, refreshExpiresMs),
+  ]);
+
+  await store.createRefreshToken({
+    id: crypto.randomUUID(),
+    userId: user.id,
+    familyId,
+    tokenHash: hashToken(refreshToken),
+    expiresAt: refreshExpiresAt,
+    familyAbsoluteExpiresAt,
+  });
+
+  setAuthCookies(res, accessToken, refreshToken, Math.max(1000, refreshExpiresMs - nowMs));
 }
 
 export function getCsrfToken(req: Request, res: Response): Response {
@@ -57,9 +95,7 @@ export async function postRegister(req: Request, res: Response): Promise<Respons
     passwordHash: await hashPassword(parsed.data.password),
   });
 
-  const token = generateSessionToken();
-  await store.createSession(user.id, hashSessionToken(token));
-  setSessionCookie(res, token);
+  await issueNewTokenFamily(res, user);
   ensureCsrfCookie(req, res);
 
   return res.status(201).json({
@@ -104,10 +140,7 @@ export async function postLogin(req: Request, res: Response): Promise<Response> 
   }
 
   await store.clearFailedLogins(user.id);
-
-  const token = generateSessionToken();
-  await store.createSession(user.id, hashSessionToken(token));
-  setSessionCookie(res, token);
+  await issueNewTokenFamily(res, user);
   ensureCsrfCookie(req, res);
 
   return res.json({
@@ -116,11 +149,103 @@ export async function postLogin(req: Request, res: Response): Promise<Response> 
   });
 }
 
-export async function postLogout(req: AuthenticatedRequest, res: Response): Promise<Response> {
-  if (req.sessionTokenHash) {
-    await getStore().deleteSessionByTokenHash(req.sessionTokenHash);
+export async function postRefresh(req: Request, res: Response): Promise<Response> {
+  const cookies = parseCookieHeader(req.headers.cookie);
+  const rawRefresh = cookies[REFRESH_COOKIE_NAME];
+  if (!rawRefresh) {
+    clearAuthCookies(res);
+    return res.status(401).json({ error: 'Session expired. Please sign in again.' });
   }
-  clearSessionCookie(res);
+
+  const claims = await verifyRefreshToken(rawRefresh);
+  if (!claims) {
+    clearAuthCookies(res);
+    return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+  }
+
+  const store = getStore();
+  const tokenHash = hashToken(rawRefresh);
+  const record = await store.findRefreshTokenByHash(tokenHash);
+  if (!record) {
+    clearAuthCookies(res);
+    return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+  }
+
+  if (record.revokedAt !== null) {
+    await store.revokeRefreshTokenFamily(record.familyId);
+    clearAuthCookies(res);
+    return res.status(401).json({ error: 'Refresh token reuse detected. Please sign in again.' });
+  }
+
+  const nowMs = Date.now();
+  if (
+    record.userId !== claims.sub ||
+    record.familyId !== claims.fid ||
+    record.familyAbsoluteExpiresAt.getTime() <= nowMs
+  ) {
+    await store.revokeRefreshTokenFamily(record.familyId);
+    clearAuthCookies(res);
+    return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+  }
+
+  const user = await store.findUserById(claims.sub);
+  if (!user) {
+    await store.revokeRefreshTokenFamily(record.familyId);
+    clearAuthCookies(res);
+    return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+  }
+
+  const publicUser = toPublicUser(user);
+  const nextExpiresMs = Math.min(
+    nowMs + REFRESH_TOKEN_TTL_SEC * 1000,
+    record.familyAbsoluteExpiresAt.getTime()
+  );
+  const nextExpiresAt = new Date(nextExpiresMs);
+
+  const [nextAccessToken, nextRefreshToken] = await Promise.all([
+    signAccessToken(publicUser),
+    signRefreshToken(user.id, record.familyId, nextExpiresMs),
+  ]);
+
+  const rotated = await store.rotateRefreshToken(tokenHash, {
+    id: crypto.randomUUID(),
+    userId: user.id,
+    familyId: record.familyId,
+    tokenHash: hashToken(nextRefreshToken),
+    expiresAt: nextExpiresAt,
+    familyAbsoluteExpiresAt: record.familyAbsoluteExpiresAt,
+  });
+
+  if (!rotated) {
+    await store.revokeRefreshTokenFamily(record.familyId);
+    clearAuthCookies(res);
+    return res.status(401).json({ error: 'Refresh token reuse detected. Please sign in again.' });
+  }
+
+  setAuthCookies(res, nextAccessToken, nextRefreshToken, Math.max(1000, nextExpiresMs - nowMs));
+
+  return res.json({
+    user: publicUser,
+    storageMode: store.storageMode,
+  });
+}
+
+export async function postLogout(req: Request, res: Response): Promise<Response> {
+  const cookies = parseCookieHeader(req.headers.cookie);
+  const rawRefresh = cookies[REFRESH_COOKIE_NAME];
+  if (rawRefresh) {
+    const store = getStore();
+    const claims = await verifyRefreshToken(rawRefresh);
+    if (claims) {
+      await store.revokeRefreshTokenFamily(claims.fid);
+    } else {
+      const record = await store.findRefreshTokenByHash(hashToken(rawRefresh));
+      if (record) {
+        await store.revokeRefreshTokenFamily(record.familyId);
+      }
+    }
+  }
+  clearAuthCookies(res);
   return res.json({ ok: true });
 }
 
@@ -128,6 +253,7 @@ export function getMe(req: AuthenticatedRequest, res: Response): Response {
   return res.json({
     user: req.authUser ?? null,
     storageMode: getStore().storageMode,
+    ...(!req.authUser && req.hasRefreshCookie ? { needsRefresh: true } : {}),
   });
 }
 
@@ -146,8 +272,11 @@ export async function patchMe(req: AuthenticatedRequest, res: Response): Promise
     return res.status(404).json({ error: 'Account not found.' });
   }
 
+  const publicUser = toPublicUser(updated);
+  setAccessCookie(res, await signAccessToken(publicUser));
+
   return res.json({
-    user: toPublicUser(updated),
+    user: publicUser,
     storageMode: store.storageMode,
   });
 }
@@ -175,18 +304,8 @@ export async function postChangePassword(
   }
 
   await store.updateUserPassword(user.id, await hashPassword(parsed.data.newPassword));
-  await store.deleteOtherSessionsForUser(user.id, req.sessionTokenHash);
-
-  // Rotate the active session token immediately on password change
-  if (req.sessionTokenHash) {
-    const newToken = generateSessionToken();
-    const newTokenHash = hashSessionToken(newToken);
-    const rotated = await store.rotateSessionToken(req.sessionTokenHash, newTokenHash);
-    if (!rotated) {
-      await store.createSession(user.id, newTokenHash);
-    }
-    setSessionCookie(res, newToken);
-  }
+  await store.revokeOtherRefreshTokenFamilies(user.id);
+  await issueNewTokenFamily(res, user);
 
   return res.json({ ok: true });
 }
@@ -207,7 +326,7 @@ export async function deleteMe(req: AuthenticatedRequest, res: Response): Promis
   }
 
   await store.deleteUserCascade(user.id);
-  clearSessionCookie(res);
+  clearAuthCookies(res);
 
   return res.json({ ok: true });
 }

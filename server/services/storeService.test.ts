@@ -2,19 +2,46 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
+  ACCESS_TOKEN_TTL_SEC,
+  JWT_AUDIENCE,
+  JWT_ISSUER,
   LOCKOUT_THRESHOLD_1,
   LOCKOUT_THRESHOLD_2,
+  REFRESH_FAMILY_ABSOLUTE_TTL_MS,
+  REFRESH_TOKEN_TTL_SEC,
   StrongPasswordSchema,
   computeLockoutUntil,
-  generateSessionToken,
   hashPassword,
-  hashSessionToken,
+  hashToken,
   needsPasswordRehash,
+  signAccessToken,
+  signRefreshToken,
+  toPublicUser,
+  verifyAccessToken,
   verifyPassword,
+  verifyRefreshToken,
 } from '../models/authModels';
 import { CreateLabRunSchema } from '../models/labRunModels';
 import { parseCookieHeader } from '../middleware/authMiddleware';
 import { MAX_RUNS_PER_USER, MemoryLabStore } from './storeService';
+
+function makeRefreshInput(
+  userId: string,
+  familyId: string,
+  tokenHash: string,
+  overrides?: { expiresAt?: Date; familyAbsoluteExpiresAt?: Date }
+) {
+  const nowMs = Date.now();
+  return {
+    id: crypto.randomUUID(),
+    userId,
+    familyId,
+    tokenHash,
+    expiresAt: overrides?.expiresAt ?? new Date(nowMs + REFRESH_TOKEN_TTL_SEC * 1000),
+    familyAbsoluteExpiresAt:
+      overrides?.familyAbsoluteExpiresAt ?? new Date(nowMs + REFRESH_FAMILY_ABSOLUTE_TTL_MS),
+  };
+}
 
 describe('authModels & MemoryLabStore', () => {
   it('hashes and verifies versioned scrypt passwords, supports legacy hashes, and flags rehashes', async () => {
@@ -35,6 +62,63 @@ describe('authModels & MemoryLabStore', () => {
     assert.equal(needsPasswordRehash(legacyHash), true);
     assert.equal(await verifyPassword('LegacyPass123!', legacyHash), true);
     assert.equal(await verifyPassword('WrongLegacy', legacyHash), false);
+  });
+
+  it('signs and verifies HS256 access and refresh JWTs and rejects wrong-type or tampered tokens', async () => {
+    const user = toPublicUser({
+      id: crypto.randomUUID(),
+      name: 'Rosalind Franklin',
+      email: 'rosalind@chemlab.test',
+      role: 'user',
+      createdAt: new Date().toISOString(),
+      emailVerifiedAt: null,
+      passwordHash: 'unused',
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+    });
+    const familyId = crypto.randomUUID();
+
+    const accessToken = await signAccessToken(user);
+    const refreshToken = await signRefreshToken(user.id, familyId);
+
+    const accessClaims = await verifyAccessToken(accessToken);
+    assert.ok(accessClaims);
+    assert.equal(accessClaims.sub, user.id);
+    assert.equal(accessClaims.email, user.email);
+    assert.equal(accessClaims.name, user.name);
+    assert.equal(accessClaims.role, 'user');
+    assert.equal(accessClaims.typ, 'access');
+    assert.equal(accessClaims.iss, JWT_ISSUER);
+    assert.equal(accessClaims.aud, JWT_AUDIENCE);
+    assert.ok(accessClaims.jti);
+    assert.ok(accessClaims.exp && accessClaims.iat);
+    assert.equal(accessClaims.exp - accessClaims.iat, ACCESS_TOKEN_TTL_SEC);
+
+    const refreshClaims = await verifyRefreshToken(refreshToken);
+    assert.ok(refreshClaims);
+    assert.equal(refreshClaims.sub, user.id);
+    assert.equal(refreshClaims.fid, familyId);
+    assert.equal(refreshClaims.typ, 'refresh');
+    assert.equal(refreshClaims.iss, JWT_ISSUER);
+    assert.equal(refreshClaims.aud, JWT_AUDIENCE);
+    assert.ok(refreshClaims.jti);
+
+    // Cross-type verification must fail
+    assert.equal(await verifyAccessToken(refreshToken), null);
+    assert.equal(await verifyRefreshToken(accessToken), null);
+
+    // Tampered tokens must fail
+    const parts = accessToken.split('.');
+    const tampered = `${parts[0]}.${parts[1]}.${parts[2].slice(0, -1)}${parts[2].endsWith('a') ? 'b' : 'a'}`;
+    assert.equal(await verifyAccessToken(tampered), null);
+    assert.equal(await verifyRefreshToken('not.a.jwt'), null);
+
+    // Explicit expiresAtMs clamping
+    const shortCapMs = Date.now() + 60_000;
+    const cappedRefresh = await signRefreshToken(user.id, familyId, shortCapMs);
+    const cappedClaims = await verifyRefreshToken(cappedRefresh);
+    assert.ok(cappedClaims?.exp);
+    assert.equal(cappedClaims.exp, Math.floor(shortCapMs / 1000));
   });
 
   it('enforces strong password policy and rejects common trivial passwords', () => {
@@ -58,7 +142,7 @@ describe('authModels & MemoryLabStore', () => {
     assert.equal(new Date(lock2).getTime() - now, 30 * 60 * 1000);
   });
 
-  it('stores users with single role "user", manages hashed session tokens, and enforces run ownership', async () => {
+  it('stores users with single role "user", manages hashed refresh tokens, and enforces run ownership', async () => {
     const store = new MemoryLabStore();
     assert.equal(store.storageMode, 'memory');
 
@@ -82,13 +166,15 @@ describe('authModels & MemoryLabStore', () => {
     assert.equal(foundAlice?.id, alice.id);
     assert.equal(foundAlice?.role, 'user');
 
-    const rawToken = generateSessionToken();
-    const tokenHash = hashSessionToken(rawToken);
-    const session = await store.createSession(alice.id, tokenHash);
-    assert.equal(session.userId, alice.id);
+    const familyId = crypto.randomUUID();
+    const rawToken = await signRefreshToken(alice.id, familyId);
+    const tokenHash = hashToken(rawToken);
+    const created = await store.createRefreshToken(makeRefreshInput(alice.id, familyId, tokenHash));
+    assert.equal(created.userId, alice.id);
+    assert.equal(created.revokedAt, null);
 
-    const loadedSession = await store.findSessionByTokenHash(tokenHash);
-    assert.equal(loadedSession?.id, session.id);
+    const loaded = await store.findRefreshTokenByHash(tokenHash);
+    assert.equal(loaded?.id, created.id);
 
     const run1 = await store.createLabRun(alice.id, {
       experiment: 'titration',
@@ -123,11 +209,13 @@ describe('authModels & MemoryLabStore', () => {
     assert.equal(aliceDeleteAttempt, true);
     assert.equal((await store.listLabRunsByUser(alice.id)).length, 0);
 
-    await store.deleteSessionByTokenHash(tokenHash);
-    assert.equal(await store.findSessionByTokenHash(tokenHash), null);
+    await store.revokeRefreshTokenFamily(familyId);
+    const revokedRecord = await store.findRefreshTokenByHash(tokenHash);
+    assert.ok(revokedRecord, 'Revoked record must remain readable for reuse detection');
+    assert.ok(revokedRecord.revokedAt);
   });
 
-  it('supports session rotation, lockout tracking, and cascading user deletion', async () => {
+  it('supports refresh token rotation, keeps revoked records for reuse detection, expires stale records, and cascades delete', async () => {
     const store = new MemoryLabStore();
     const alice = await store.createUser({
       name: 'Alice Security',
@@ -148,16 +236,31 @@ describe('authModels & MemoryLabStore', () => {
     assert.equal((await store.findUserById(alice.id))?.failedLoginAttempts, 0);
     assert.equal((await store.findUserById(alice.id))?.lockedUntil, null);
 
-    // Session touch & rotation
-    const h1 = hashSessionToken(generateSessionToken());
-    const h1Rotated = hashSessionToken(generateSessionToken());
-    await store.createSession(alice.id, h1);
-    assert.ok(await store.touchSession(h1));
-    assert.ok(await store.rotateSessionToken(h1, h1Rotated));
-    assert.equal(await store.findSessionByTokenHash(h1), null);
-    assert.ok(await store.findSessionByTokenHash(h1Rotated));
+    // Refresh token rotation
+    const familyId = crypto.randomUUID();
+    const h1 = hashToken('token-1');
+    const h2 = hashToken('token-2');
+    await store.createRefreshToken(makeRefreshInput(alice.id, familyId, h1));
+    const rotated = await store.rotateRefreshToken(h1, makeRefreshInput(alice.id, familyId, h2));
+    assert.ok(rotated);
+    assert.equal(rotated.tokenHash, h2);
 
-    // Cascade delete user + sessions + runs + rigs
+    const oldAfterRotate = await store.findRefreshTokenByHash(h1);
+    assert.ok(oldAfterRotate);
+    assert.ok(oldAfterRotate.revokedAt);
+    assert.equal(oldAfterRotate.replacedByTokenHash, h2);
+    assert.equal(await store.rotateRefreshToken(h1, makeRefreshInput(alice.id, familyId, hashToken('token-3'))), null);
+
+    // Expired token is purged on lookup
+    const expiredHash = hashToken('expired-token');
+    await store.createRefreshToken(
+      makeRefreshInput(alice.id, crypto.randomUUID(), expiredHash, {
+        expiresAt: new Date(Date.now() - 1000),
+      })
+    );
+    assert.equal(await store.findRefreshTokenByHash(expiredHash), null);
+
+    // Cascade delete user + refresh tokens + runs + rigs
     await store.createLabRun(alice.id, {
       experiment: 'titration',
       title: 'Run to delete',
@@ -173,7 +276,8 @@ describe('authModels & MemoryLabStore', () => {
     });
     assert.equal(await store.deleteUserCascade(alice.id), true);
     assert.equal(await store.findUserById(alice.id), null);
-    assert.equal(await store.findSessionByTokenHash(h1Rotated), null);
+    assert.equal(await store.findRefreshTokenByHash(h2), null);
+    assert.equal(await store.findRefreshTokenByHash(h1), null);
     assert.equal((await store.listLabRunsByUser(alice.id)).length, 0);
     assert.equal((await store.listSavedRigsByUser(alice.id)).length, 0);
   });
@@ -218,12 +322,12 @@ describe('authModels & MemoryLabStore', () => {
   });
 
   it('parses valid cookies even when another cookie has malformed percent-encoding', () => {
-    const cookies = parseCookieHeader('bad=%E0%A4%A; chemlab_session=valid_token_123');
-    assert.equal(cookies.chemlab_session, 'valid_token_123');
+    const cookies = parseCookieHeader('bad=%E0%A4%A; chemlab_access=valid_token_123');
+    assert.equal(cookies.chemlab_access, 'valid_token_123');
     assert.equal(cookies.bad, '%E0%A4%A');
   });
 
-  it('updates profile name, password, invalidates other sessions, and manages saved rigs', async () => {
+  it('updates profile name, password, revokes other refresh families, and manages saved rigs', async () => {
     const store = new MemoryLabStore();
     const alice = await store.createUser({
       name: 'Alice Chemist',
@@ -240,17 +344,19 @@ describe('authModels & MemoryLabStore', () => {
     assert.equal(renamed?.name, 'Dr. Alice Chemist');
     assert.equal((await store.findUserById(alice.id))?.name, 'Dr. Alice Chemist');
 
-    const keepHash = hashSessionToken(generateSessionToken());
-    const otherHash = hashSessionToken(generateSessionToken());
-    await store.createSession(alice.id, keepHash);
-    await store.createSession(alice.id, otherHash);
+    const keepFamily = crypto.randomUUID();
+    const otherFamily = crypto.randomUUID();
+    const keepHash = hashToken('keep-refresh');
+    const otherHash = hashToken('other-refresh');
+    await store.createRefreshToken(makeRefreshInput(alice.id, keepFamily, keepHash));
+    await store.createRefreshToken(makeRefreshInput(alice.id, otherFamily, otherHash));
 
     const newHash = await hashPassword('NewPassword999');
     assert.equal(await store.updateUserPassword(alice.id, newHash), true);
-    await store.deleteOtherSessionsForUser(alice.id, keepHash);
+    await store.revokeOtherRefreshTokenFamilies(alice.id, keepFamily);
 
-    assert.notEqual(await store.findSessionByTokenHash(keepHash), null);
-    assert.equal(await store.findSessionByTokenHash(otherHash), null);
+    assert.equal((await store.findRefreshTokenByHash(keepHash))?.revokedAt, null);
+    assert.ok((await store.findRefreshTokenByHash(otherHash))?.revokedAt);
     assert.equal(
       await verifyPassword('NewPassword999', (await store.findUserById(alice.id))!.passwordHash),
       true

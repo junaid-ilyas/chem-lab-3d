@@ -379,7 +379,7 @@ export const DashboardPage: React.FC = () => {
 
                       <div>
                         <label htmlFor="dash-password" className="block text-xs font-medium text-neutral-800 mb-1">
-                          Password {authMode === 'register' ? '(min. 8 chars)' : ''}
+                          Password {authMode === 'register' ? '(10+ chars or 8+ mixed)' : ''}
                         </label>
                         <input
                           id="dash-password"

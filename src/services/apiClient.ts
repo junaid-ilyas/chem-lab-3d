@@ -36,6 +36,7 @@ export interface LabRunRecord extends LabRunPayload {
 export interface AuthSessionResponse {
   user: UserPublic | null;
   storageMode: StorageMode;
+  needsRefresh?: boolean;
 }
 
 export interface SaveRigPayload {
@@ -220,6 +221,32 @@ export interface CopilotResponsePayload {
 
 const CSRF_COOKIE_NAME = 'chemlab_csrf';
 const MUTATING_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
+const AUTH_REFRESH_SKIP_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/refresh',
+  '/api/auth/logout',
+  '/api/auth/change-password',
+]);
+
+let csrfInFlight: Promise<string | null> | null = null;
+let refreshInFlight: Promise<AuthSessionResponse> | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(cb: (() => void) | null): void {
+  unauthorizedHandler = cb;
+}
+
+function shouldSkipAuthRefresh(url: string, method: string): boolean {
+  const pathname = url.split('?')[0];
+  if (AUTH_REFRESH_SKIP_PATHS.has(pathname)) return true;
+  if (pathname === '/api/auth/me' && method === 'DELETE') return true;
+  return false;
+}
+
+function isCsrfTokenError(status: number, message: string): boolean {
+  return status === 403 && /csrf token/i.test(message);
+}
 
 function readCookie(name: string): string | null {
   if (typeof document === 'undefined' || !document.cookie) return null;
@@ -240,25 +267,48 @@ function readCookie(name: string): string | null {
   return null;
 }
 
-async function getCsrfToken(): Promise<string | null> {
-  const existing = readCookie(CSRF_COOKIE_NAME);
-  if (existing && /^[a-f0-9]{64}$/i.test(existing)) {
-    return existing;
+function fetchCsrfToken(): Promise<string | null> {
+  if (!csrfInFlight) {
+    csrfInFlight = (async () => {
+      try {
+        const res = await fetch('/api/auth/csrf', {
+          method: 'GET',
+          credentials: 'same-origin',
+        });
+        if (!res.ok) return null;
+        const data = (await res.json().catch(() => ({}))) as { csrfToken?: string };
+        return typeof data.csrfToken === 'string' ? data.csrfToken : readCookie(CSRF_COOKIE_NAME);
+      } catch {
+        return null;
+      } finally {
+        csrfInFlight = null;
+      }
+    })();
   }
-  try {
-    const res = await fetch('/api/auth/csrf', {
-      method: 'GET',
-      credentials: 'same-origin',
-    });
-    if (!res.ok) return null;
-    const data = (await res.json().catch(() => ({}))) as { csrfToken?: string };
-    return typeof data.csrfToken === 'string' ? data.csrfToken : readCookie(CSRF_COOKIE_NAME);
-  } catch {
-    return null;
-  }
+  return csrfInFlight;
 }
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+async function getCsrfToken(forceRefresh = false): Promise<string | null> {
+  if (!forceRefresh) {
+    const existing = readCookie(CSRF_COOKIE_NAME);
+    if (existing && /^[a-f0-9]{64}$/i.test(existing)) {
+      return existing;
+    }
+  }
+  return fetchCsrfToken();
+}
+
+interface RequestOptions {
+  skipAuthRefresh?: boolean;
+  hasRetriedCsrf?: boolean;
+  hasRetriedAuth?: boolean;
+}
+
+async function requestJson<T>(
+  url: string,
+  init?: RequestInit,
+  options: RequestOptions = {}
+): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -266,15 +316,15 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   };
 
   if (MUTATING_METHODS.has(method)) {
-    const csrfToken = await getCsrfToken();
+    const csrfToken = await getCsrfToken(false);
     if (csrfToken) {
       headers['X-CSRF-Token'] = csrfToken;
     }
   }
 
   const res = await fetch(url, {
-    credentials: 'same-origin',
     ...init,
+    credentials: 'same-origin',
     headers,
   });
 
@@ -284,6 +334,38 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       typeof (data as { error?: unknown }).error === 'string'
         ? (data as { error: string }).error
         : `Request failed with status ${res.status}`;
+
+    if (
+      MUTATING_METHODS.has(method) &&
+      !options.hasRetriedCsrf &&
+      isCsrfTokenError(res.status, message)
+    ) {
+      const refreshedCsrf = await getCsrfToken(true);
+      if (refreshedCsrf) {
+        return requestJson<T>(url, init, { ...options, hasRetriedCsrf: true });
+      }
+    }
+
+    if (
+      res.status === 401 &&
+      !options.skipAuthRefresh &&
+      !options.hasRetriedAuth &&
+      !shouldSkipAuthRefresh(url, method)
+    ) {
+      let refreshSucceeded = false;
+      try {
+        const refreshed = await apiClient.refreshTokens();
+        refreshSucceeded = Boolean(refreshed.user);
+      } catch {
+        refreshSucceeded = false;
+      }
+
+      if (refreshSucceeded) {
+        return requestJson<T>(url, init, { ...options, hasRetriedAuth: true });
+      }
+      unauthorizedHandler?.();
+    }
+
     throw new Error(message);
   }
   return data as T;
@@ -292,6 +374,19 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 export const apiClient = {
   getMe(): Promise<AuthSessionResponse> {
     return requestJson<AuthSessionResponse>('/api/auth/me', { method: 'GET' });
+  },
+
+  refreshTokens(): Promise<AuthSessionResponse> {
+    if (!refreshInFlight) {
+      refreshInFlight = requestJson<AuthSessionResponse>(
+        '/api/auth/refresh',
+        { method: 'POST' },
+        { skipAuthRefresh: true }
+      ).finally(() => {
+        refreshInFlight = null;
+      });
+    }
+    return refreshInFlight;
   },
 
   register(input: { name: string; email: string; password: string }): Promise<AuthSessionResponse> {

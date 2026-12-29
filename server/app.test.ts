@@ -4,19 +4,48 @@ import http, { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp } from './app';
 import { closeDatabase } from './config/database';
-import { SESSION_COOKIE_NAME } from './middleware/authMiddleware';
+import { ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME } from './middleware/authMiddleware';
 import { CSRF_COOKIE_NAME } from './middleware/csrfMiddleware';
+import { verifyAccessToken } from './models/authModels';
+
+function getSetCookieHeaders(res: Response): string[] {
+  if (typeof res.headers.getSetCookie === 'function') {
+    return res.headers.getSetCookie();
+  }
+  const single = res.headers.get('set-cookie');
+  return single ? [single] : [];
+}
+
+function findSetCookieLine(res: Response, name: string): string {
+  const line = getSetCookieHeaders(res).find((entry) => entry.startsWith(`${name}=`));
+  assert.ok(line, `Expected Set-Cookie header for ${name}`);
+  return line;
+}
 
 function extractCookieValue(res: Response, name: string): string {
-  const setCookie = res.headers.get('set-cookie');
-  assert.ok(setCookie, `Expected Set-Cookie header containing ${name}`);
-  const match = setCookie.match(new RegExp(`${name}=([^;]+)`));
-  assert.ok(match, `Expected ${name} cookie in Set-Cookie header: ${setCookie}`);
+  const line = findSetCookieLine(res, name);
+  const match = line.match(new RegExp(`^${name}=([^;]+)`));
+  assert.ok(match, `Expected ${name} value in Set-Cookie header: ${line}`);
   return `${name}=${match[1]}`;
 }
 
-function extractSessionCookie(res: Response): string {
-  return extractCookieValue(res, SESSION_COOKIE_NAME);
+function extractCookieRawValue(cookiePair: string): string {
+  const eq = cookiePair.indexOf('=');
+  return eq >= 0 ? cookiePair.slice(eq + 1) : cookiePair;
+}
+
+function extractAuthCookies(res: Response): {
+  accessCookie: string;
+  refreshCookie: string;
+  combined: string;
+} {
+  const accessCookie = extractCookieValue(res, ACCESS_COOKIE_NAME);
+  const refreshCookie = extractCookieValue(res, REFRESH_COOKIE_NAME);
+  return {
+    accessCookie,
+    refreshCookie,
+    combined: `${accessCookie}; ${refreshCookie}`,
+  };
 }
 
 describe('Express API integration (MemoryLabStore)', () => {
@@ -33,7 +62,7 @@ describe('Express API integration (MemoryLabStore)', () => {
   };
 
   function apiHeaders(extra?: {
-    sessionCookie?: string;
+    authCookie?: string;
     json?: boolean;
     forwardedFor?: string;
     origin?: string;
@@ -48,8 +77,8 @@ describe('Express API integration (MemoryLabStore)', () => {
     if (extra?.includeCsrfCookie !== false) {
       cookieParts.push(csrfCookie);
     }
-    if (extra?.sessionCookie) {
-      cookieParts.push(extra.sessionCookie);
+    if (extra?.authCookie) {
+      cookieParts.push(extra.authCookie);
     }
     if (cookieParts.length > 0) {
       headers.cookie = cookieParts.join('; ');
@@ -131,6 +160,12 @@ describe('Express API integration (MemoryLabStore)', () => {
     });
     assert.equal(missingHeader.status, 403);
 
+    const missingRefreshCsrf = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: apiHeaders({ csrfHeader: null }),
+    });
+    assert.equal(missingRefreshCsrf.status, 403);
+
     const mismatched = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: apiHeaders({ csrfHeader: '0'.repeat(64) }),
@@ -146,6 +181,21 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.equal(crossOrigin.status, 403);
   });
 
+  it('rejects weak passwords against the strong password denylist on register', async () => {
+    for (const weak of ['password123', 'chemlab123', '12345678']) {
+      const res = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: apiHeaders({ forwardedFor: '10.5.0.1' }),
+        body: JSON.stringify({
+          name: 'Weak User',
+          email: `weak.${weak}@chemlab.test`,
+          password: weak,
+        }),
+      });
+      assert.equal(res.status, 400, `Expected 400 for weak password ${weak}`);
+    }
+  });
+
   it('GET /api/does-not-exist returns 404 JSON rather than HTML', async () => {
     const res = await fetch(`${baseUrl}/api/does-not-exist`);
     assert.equal(res.status, 404);
@@ -156,7 +206,7 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.ok(body.error!.length > 0);
   });
 
-  it('handles full auth lifecycle with single role "user": register, duplicate 409, /me, logout, and login', async () => {
+  it('handles full JWT auth lifecycle: register, HttpOnly cookie attributes, duplicate 409, /me, logout, and login', async () => {
     const credentials = {
       name: 'Marie Curie',
       email: 'marie@chemlab.test',
@@ -169,7 +219,17 @@ describe('Express API integration (MemoryLabStore)', () => {
       body: JSON.stringify(credentials),
     });
     assert.equal(registerRes.status, 201);
-    const cookie = extractSessionCookie(registerRes);
+
+    const accessLine = findSetCookieLine(registerRes, ACCESS_COOKIE_NAME);
+    const refreshLine = findSetCookieLine(registerRes, REFRESH_COOKIE_NAME);
+    assert.match(accessLine, /HttpOnly/i);
+    assert.match(accessLine, /SameSite=Lax/i);
+    assert.match(accessLine, /Path=\/(?:;|$)/i);
+    assert.match(refreshLine, /HttpOnly/i);
+    assert.match(refreshLine, /SameSite=Lax/i);
+    assert.match(refreshLine, /Path=\/api\/auth/i);
+
+    const auth = extractAuthCookies(registerRes);
     const registeredBody = (await registerRes.json()) as {
       user: { id: string; name: string; email: string; role: string; passwordHash?: string };
       storageMode: string;
@@ -188,28 +248,32 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.equal(dupRes.status, 409);
 
     const meRes = await fetch(`${baseUrl}/api/auth/me`, {
-      headers: { cookie },
+      headers: { cookie: auth.accessCookie },
     });
     assert.equal(meRes.status, 200);
-    const meBody = (await meRes.json()) as { user: { id: string; email: string; role: string } | null };
+    const meBody = (await meRes.json()) as {
+      user: { id: string; email: string; role: string } | null;
+      needsRefresh?: boolean;
+    };
     assert.equal(meBody.user?.id, registeredBody.user.id);
     assert.equal(meBody.user?.email, credentials.email);
     assert.equal(meBody.user?.role, 'user');
+    assert.equal(meBody.needsRefresh, undefined);
 
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
       method: 'POST',
-      headers: apiHeaders({ sessionCookie: cookie }),
+      headers: apiHeaders({ authCookie: auth.combined }),
     });
     assert.equal(logoutRes.status, 200);
     const logoutBody = (await logoutRes.json()) as { ok: boolean };
     assert.equal(logoutBody.ok, true);
 
-    const meAfterLogoutRes = await fetch(`${baseUrl}/api/auth/me`, {
-      headers: { cookie },
+    // Refresh token family is revoked on logout
+    const refreshAfterLogout = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: apiHeaders({ authCookie: auth.refreshCookie, forwardedFor: '10.10.0.2' }),
     });
-    assert.equal(meAfterLogoutRes.status, 200);
-    const meAfterLogoutBody = (await meAfterLogoutRes.json()) as { user: unknown };
-    assert.equal(meAfterLogoutBody.user, null);
+    assert.equal(refreshAfterLogout.status, 401);
 
     // Non-existent email returns identical generic 401 error
     const missingUserLogin = await fetch(`${baseUrl}/api/auth/login`, {
@@ -236,15 +300,82 @@ describe('Express API integration (MemoryLabStore)', () => {
       body: JSON.stringify({ email: credentials.email, password: credentials.password }),
     });
     assert.equal(goodLoginRes.status, 200);
-    const freshCookie = extractSessionCookie(goodLoginRes);
+    const freshAuth = extractAuthCookies(goodLoginRes);
 
     const meAfterLoginRes = await fetch(`${baseUrl}/api/auth/me`, {
-      headers: { cookie: freshCookie },
+      headers: { cookie: freshAuth.accessCookie },
     });
     assert.equal(meAfterLoginRes.status, 200);
     const meAfterLoginBody = (await meAfterLoginRes.json()) as { user: { id: string; role: string } | null };
     assert.equal(meAfterLoginBody.user?.id, registeredBody.user.id);
     assert.equal(meAfterLoginBody.user?.role, 'user');
+  });
+
+  it('signals needsRefresh on GET /api/auth/me, rotates refresh tokens, and detects replay reuse across the token family', async () => {
+    const reg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: apiHeaders({ forwardedFor: '10.15.0.1' }),
+      body: JSON.stringify({
+        name: 'Dorothy Hodgkin',
+        email: 'dorothy@chemlab.test',
+        password: 'CrystalPassword9!',
+      }),
+    });
+    assert.equal(reg.status, 201);
+    const initial = extractAuthCookies(reg);
+
+    // Sending only chemlab_refresh returns user: null with needsRefresh: true
+    const meNeedsRefreshRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { cookie: initial.refreshCookie },
+    });
+    assert.equal(meNeedsRefreshRes.status, 200);
+    const meNeedsRefreshBody = (await meNeedsRefreshRes.json()) as {
+      user: unknown;
+      storageMode: string;
+      needsRefresh?: boolean;
+    };
+    assert.equal(meNeedsRefreshBody.user, null);
+    assert.equal(meNeedsRefreshBody.needsRefresh, true);
+
+    // Missing/wrong-type refresh cookie fails with 401
+    const badRefresh = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: apiHeaders({
+        authCookie: `${REFRESH_COOKIE_NAME}=${extractCookieRawValue(initial.accessCookie)}`,
+        forwardedFor: '10.15.0.2',
+      }),
+    });
+    assert.equal(badRefresh.status, 401);
+
+    // Valid refresh rotates both access & refresh cookies
+    const rotatedRes = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: apiHeaders({ authCookie: initial.refreshCookie, forwardedFor: '10.15.0.2' }),
+    });
+    assert.equal(rotatedRes.status, 200);
+    const rotated = extractAuthCookies(rotatedRes);
+    assert.notEqual(rotated.refreshCookie, initial.refreshCookie);
+
+    const meWithRotated = (await (
+      await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: rotated.accessCookie } })
+    ).json()) as { user: { email: string } | null };
+    assert.equal(meWithRotated.user?.email, 'dorothy@chemlab.test');
+
+    // Replaying the OLD refresh token triggers reuse detection and revokes the whole family
+    const replayRes = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: apiHeaders({ authCookie: initial.refreshCookie, forwardedFor: '10.15.0.2' }),
+    });
+    assert.equal(replayRes.status, 401);
+    const replayBody = (await replayRes.json()) as { error: string };
+    assert.match(replayBody.error, /reuse/i);
+
+    // Even the NEWEST refresh token in that family is now revoked
+    const newestAfterReuse = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: apiHeaders({ authCookie: rotated.refreshCookie, forwardedFor: '10.15.0.2' }),
+    });
+    assert.equal(newestAfterReuse.status, 401);
   });
 
   it('enforces progressive per-account lockout after 5 consecutive failed logins', async () => {
@@ -297,7 +428,7 @@ describe('Express API integration (MemoryLabStore)', () => {
       }),
     });
     assert.equal(regA.status, 201);
-    const cookieA = extractSessionCookie(regA);
+    const authA = extractAuthCookies(regA);
 
     const regB = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
@@ -309,11 +440,11 @@ describe('Express API integration (MemoryLabStore)', () => {
       }),
     });
     assert.equal(regB.status, 201);
-    const cookieB = extractSessionCookie(regB);
+    const authB = extractAuthCookies(regB);
 
     const createRunRes = await fetch(`${baseUrl}/api/runs`, {
       method: 'POST',
-      headers: apiHeaders({ sessionCookie: cookieA }),
+      headers: apiHeaders({ authCookie: authA.accessCookie }),
       body: JSON.stringify({
         experiment: 'titration',
         title: 'Strong Acid Standardization',
@@ -331,7 +462,7 @@ describe('Express API integration (MemoryLabStore)', () => {
 
     const oversizedRes = await fetch(`${baseUrl}/api/runs`, {
       method: 'POST',
-      headers: apiHeaders({ sessionCookie: cookieA }),
+      headers: apiHeaders({ authCookie: authA.accessCookie }),
       body: JSON.stringify({
         experiment: 'titration',
         title: 'Oversized Run',
@@ -343,13 +474,13 @@ describe('Express API integration (MemoryLabStore)', () => {
 
     const idorDeleteRes = await fetch(`${baseUrl}/api/runs/${createdBody.run.id}`, {
       method: 'DELETE',
-      headers: apiHeaders({ sessionCookie: cookieB }),
+      headers: apiHeaders({ authCookie: authB.accessCookie }),
     });
     assert.equal(idorDeleteRes.status, 404);
 
     const ownerDeleteRes = await fetch(`${baseUrl}/api/runs/${createdBody.run.id}`, {
       method: 'DELETE',
-      headers: apiHeaders({ sessionCookie: cookieA }),
+      headers: apiHeaders({ authCookie: authA.accessCookie }),
     });
     assert.equal(ownerDeleteRes.status, 200);
   });
@@ -431,7 +562,7 @@ describe('Express API integration (MemoryLabStore)', () => {
     }
   });
 
-  it('supports profile rename, password change with session rotation, certificates, saved rigs, and self-service account deletion', async () => {
+  it('supports profile rename re-minting access JWT, password change revoking old families, certificates, saved rigs, and cascading DELETE /api/auth/me', async () => {
     const regRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.50.0.1' }),
@@ -442,7 +573,7 @@ describe('Express API integration (MemoryLabStore)', () => {
       }),
     });
     assert.equal(regRes.status, 201);
-    const cookie1 = extractSessionCookie(regRes);
+    const auth1 = extractAuthCookies(regRes);
 
     const login2Res = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
@@ -453,18 +584,21 @@ describe('Express API integration (MemoryLabStore)', () => {
       }),
     });
     assert.equal(login2Res.status, 200);
-    const cookie2 = extractSessionCookie(login2Res);
+    const auth2 = extractAuthCookies(login2Res);
 
     const renameRes = await fetch(`${baseUrl}/api/auth/me`, {
       method: 'PATCH',
-      headers: apiHeaders({ sessionCookie: cookie1 }),
+      headers: apiHeaders({ authCookie: auth1.accessCookie }),
       body: JSON.stringify({ name: 'Dr. Linus Pauling' }),
     });
     assert.equal(renameRes.status, 200);
+    const renamedAccessCookie = extractCookieValue(renameRes, ACCESS_COOKIE_NAME);
+    const renamedClaims = await verifyAccessToken(extractCookieRawValue(renamedAccessCookie));
+    assert.equal(renamedClaims?.name, 'Dr. Linus Pauling');
 
     const badPwRes = await fetch(`${baseUrl}/api/auth/change-password`, {
       method: 'POST',
-      headers: apiHeaders({ sessionCookie: cookie1, forwardedFor: '10.50.0.3' }),
+      headers: apiHeaders({ authCookie: renamedAccessCookie, forwardedFor: '10.50.0.3' }),
       body: JSON.stringify({
         currentPassword: 'NotTheCurrentPassword',
         newPassword: 'UpdatedPassword456',
@@ -474,26 +608,41 @@ describe('Express API integration (MemoryLabStore)', () => {
 
     const goodPwRes = await fetch(`${baseUrl}/api/auth/change-password`, {
       method: 'POST',
-      headers: apiHeaders({ sessionCookie: cookie1, forwardedFor: '10.50.0.3' }),
+      headers: apiHeaders({ authCookie: renamedAccessCookie, forwardedFor: '10.50.0.3' }),
       body: JSON.stringify({
         currentPassword: 'InitialPassword123',
         newPassword: 'UpdatedPassword456',
       }),
     });
     assert.equal(goodPwRes.status, 200);
-    const rotatedCookie1 = extractSessionCookie(goodPwRes);
-    assert.notEqual(rotatedCookie1, cookie1, 'Session token must rotate on password change');
+    const rotatedAuth = extractAuthCookies(goodPwRes);
+    assert.notEqual(rotatedAuth.refreshCookie, auth1.refreshCookie);
 
-    const meOld1 = (await (await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: cookie1 } })).json()) as { user: unknown };
-    assert.equal(meOld1.user, null);
+    // Both old refresh token families must be revoked
+    const oldRefresh1 = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: apiHeaders({ authCookie: auth1.refreshCookie, forwardedFor: '10.50.0.3' }),
+    });
+    assert.equal(oldRefresh1.status, 401);
 
-    const me2AfterPw = (await (await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: cookie2 } })).json()) as { user: unknown };
-    assert.equal(me2AfterPw.user, null);
+    const oldRefresh2 = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: apiHeaders({ authCookie: auth2.refreshCookie, forwardedFor: '10.50.0.3' }),
+    });
+    assert.equal(oldRefresh2.status, 401);
 
-    const meRotated1 = (await (await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: rotatedCookie1 } })).json()) as {
-      user: { name: string } | null;
-    };
-    assert.equal(meRotated1.user?.name, 'Dr. Linus Pauling');
+    // Fresh cookies from password change still work
+    const meRotated = (await (
+      await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: rotatedAuth.accessCookie } })
+    ).json()) as { user: { name: string } | null };
+    assert.equal(meRotated.user?.name, 'Dr. Linus Pauling');
+
+    const refreshAfterPw = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: apiHeaders({ authCookie: rotatedAuth.refreshCookie, forwardedFor: '10.50.0.3' }),
+    });
+    assert.equal(refreshAfterPw.status, 200);
+    const activeAuth = extractAuthCookies(refreshAfterPw);
 
     const otherReg = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
@@ -505,11 +654,11 @@ describe('Express API integration (MemoryLabStore)', () => {
       }),
     });
     assert.equal(otherReg.status, 201);
-    const otherCookie = extractSessionCookie(otherReg);
+    const otherAuth = extractAuthCookies(otherReg);
 
     const runRes = await fetch(`${baseUrl}/api/runs`, {
       method: 'POST',
-      headers: apiHeaders({ sessionCookie: rotatedCookie1 }),
+      headers: apiHeaders({ authCookie: activeAuth.accessCookie }),
       body: JSON.stringify({
         experiment: 'titration',
         title: 'Acetic Acid Endpoint Verification',
@@ -525,19 +674,19 @@ describe('Express API integration (MemoryLabStore)', () => {
     const createdRun = (await runRes.json()) as { run: { id: string } };
 
     const idorCertRes = await fetch(`${baseUrl}/api/runs/${createdRun.run.id}/certificate`, {
-      headers: { cookie: otherCookie },
+      headers: { cookie: otherAuth.accessCookie },
     });
     assert.equal(idorCertRes.status, 404);
 
     const certRes = await fetch(`${baseUrl}/api/runs/${createdRun.run.id}/certificate`, {
-      headers: { cookie: rotatedCookie1 },
+      headers: { cookie: activeAuth.accessCookie },
     });
     assert.equal(certRes.status, 200);
     assert.match(await certRes.text(), /Dr\. Linus Pauling/);
 
     const createRigRes = await fetch(`${baseUrl}/api/rigs`, {
       method: 'POST',
-      headers: apiHeaders({ sessionCookie: rotatedCookie1 }),
+      headers: apiHeaders({ authCookie: activeAuth.accessCookie }),
       body: JSON.stringify({
         experiment: 'titration',
         name: 'Half-Built Stand',
@@ -550,28 +699,34 @@ describe('Express API integration (MemoryLabStore)', () => {
 
     const idorDeleteRigRes = await fetch(`${baseUrl}/api/rigs/${createdRig.rig.id}`, {
       method: 'DELETE',
-      headers: apiHeaders({ sessionCookie: otherCookie }),
+      headers: apiHeaders({ authCookie: otherAuth.accessCookie }),
     });
     assert.equal(idorDeleteRigRes.status, 404);
 
     // DELETE /api/auth/me requires current password and cascades cleanup
     const badDelete = await fetch(`${baseUrl}/api/auth/me`, {
       method: 'DELETE',
-      headers: apiHeaders({ sessionCookie: rotatedCookie1, forwardedFor: '10.50.0.5' }),
+      headers: apiHeaders({ authCookie: activeAuth.accessCookie, forwardedFor: '10.50.0.5' }),
       body: JSON.stringify({ currentPassword: 'WrongPassword!' }),
     });
     assert.equal(badDelete.status, 401);
 
     const goodDelete = await fetch(`${baseUrl}/api/auth/me`, {
       method: 'DELETE',
-      headers: apiHeaders({ sessionCookie: rotatedCookie1, forwardedFor: '10.50.0.5' }),
+      headers: apiHeaders({ authCookie: activeAuth.accessCookie, forwardedFor: '10.50.0.5' }),
       body: JSON.stringify({ currentPassword: 'UpdatedPassword456' }),
     });
     assert.equal(goodDelete.status, 200);
 
     const meAfterDelete = (await (
-      await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: rotatedCookie1 } })
+      await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: activeAuth.accessCookie } })
     ).json()) as { user: unknown };
     assert.equal(meAfterDelete.user, null);
+
+    const refreshAfterDelete = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: apiHeaders({ authCookie: activeAuth.refreshCookie, forwardedFor: '10.50.0.5' }),
+    });
+    assert.equal(refreshAfterDelete.status, 401);
   });
 });

@@ -1,9 +1,7 @@
 import crypto from 'node:crypto';
 import { Collection, Db } from 'mongodb';
 import {
-  SESSION_ABSOLUTE_TTL_MS,
-  SESSION_IDLE_TTL_MS,
-  SessionRecord,
+  RefreshTokenRecord,
   UserRecord,
   computeLockoutUntil,
 } from '../models/authModels';
@@ -17,6 +15,15 @@ export interface RateLimitBucketRecord {
   count: number;
   resetAt: number;
   expiresAt: Date;
+}
+
+export interface CreateRefreshTokenInput {
+  id: string;
+  userId: string;
+  familyId: string;
+  tokenHash: string;
+  expiresAt: Date;
+  familyAbsoluteExpiresAt: Date;
 }
 
 export interface ILabStore {
@@ -37,17 +44,15 @@ export interface ILabStore {
   clearFailedLogins(userId: string): Promise<void>;
   deleteUserCascade(userId: string): Promise<boolean>;
 
-  createSession(userId: string, tokenHash: string): Promise<SessionRecord>;
-  findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null>;
-  touchSession(tokenHash: string, nowMs?: number): Promise<SessionRecord | null>;
-  rotateSessionToken(
+  createRefreshToken(input: CreateRefreshTokenInput): Promise<RefreshTokenRecord>;
+  findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenRecord | null>;
+  rotateRefreshToken(
     oldTokenHash: string,
-    newTokenHash: string,
-    nowMs?: number
-  ): Promise<SessionRecord | null>;
-  deleteSessionByTokenHash(tokenHash: string): Promise<void>;
-  deleteOtherSessionsForUser(userId: string, keepTokenHash?: string): Promise<void>;
-  deleteAllSessionsForUser(userId: string): Promise<void>;
+    nextRecord: CreateRefreshTokenInput
+  ): Promise<RefreshTokenRecord | null>;
+  revokeRefreshTokenFamily(familyId: string): Promise<void>;
+  revokeOtherRefreshTokenFamilies(userId: string, keepFamilyId?: string): Promise<void>;
+  deleteAllRefreshTokensForUser(userId: string): Promise<void>;
 
   incrementRateLimit?(
     key: string,
@@ -65,39 +70,18 @@ export interface ILabStore {
 
 export const MAX_RUNS_PER_USER = 100;
 
-function normalizeSessionRecord(raw: SessionRecord): SessionRecord {
-  const createdMs = new Date(raw.createdAt).getTime();
-  const baseMs = Number.isFinite(createdMs) ? createdMs : Date.now();
-  const expiresMs = new Date(raw.expiresAt).getTime();
-  const idleExpiresAt = raw.idleExpiresAt
-    ? new Date(raw.idleExpiresAt)
-    : new Date(Number.isFinite(expiresMs) ? expiresMs : baseMs + SESSION_IDLE_TTL_MS);
-  const absoluteExpiresAt = raw.absoluteExpiresAt
-    ? new Date(raw.absoluteExpiresAt)
-    : new Date(baseMs + SESSION_ABSOLUTE_TTL_MS);
-  const effectiveExpiresAt = new Date(
-    Math.min(idleExpiresAt.getTime(), absoluteExpiresAt.getTime())
-  );
-
+function normalizeRefreshTokenRecord(raw: RefreshTokenRecord): RefreshTokenRecord {
   return {
     id: raw.id,
     userId: raw.userId,
+    familyId: raw.familyId,
     tokenHash: raw.tokenHash,
     createdAt: raw.createdAt,
-    lastActiveAt: raw.lastActiveAt || raw.createdAt,
-    rotatedAt: raw.rotatedAt || raw.createdAt,
-    idleExpiresAt,
-    absoluteExpiresAt,
-    expiresAt: effectiveExpiresAt,
+    expiresAt: new Date(raw.expiresAt),
+    familyAbsoluteExpiresAt: new Date(raw.familyAbsoluteExpiresAt),
+    revokedAt: raw.revokedAt ?? null,
+    replacedByTokenHash: raw.replacedByTokenHash ?? null,
   };
-}
-
-function isSessionExpired(session: SessionRecord, nowMs = Date.now()): boolean {
-  return (
-    session.idleExpiresAt.getTime() <= nowMs ||
-    session.absoluteExpiresAt.getTime() <= nowMs ||
-    session.expiresAt.getTime() <= nowMs
-  );
 }
 
 function normalizeUserRecord(raw: UserRecord): UserRecord {
@@ -115,7 +99,7 @@ export class MemoryLabStore implements ILabStore {
   readonly storageMode: StorageMode = 'memory';
   private usersById = new Map<string, UserRecord>();
   private usersByEmail = new Map<string, UserRecord>();
-  private sessionsByHash = new Map<string, SessionRecord>();
+  private refreshTokensByHash = new Map<string, RefreshTokenRecord>();
   private runsById = new Map<string, LabRunRecord>();
   private rigsById = new Map<string, SavedRigRecord>();
 
@@ -208,7 +192,7 @@ export class MemoryLabStore implements ILabStore {
     if (!existing) return false;
     this.usersById.delete(userId);
     this.usersByEmail.delete(existing.email);
-    await this.deleteAllSessionsForUser(userId);
+    await this.deleteAllRefreshTokensForUser(userId);
     for (const [runId, run] of this.runsById.entries()) {
       if (run.userId === userId) this.runsById.delete(runId);
     }
@@ -218,101 +202,98 @@ export class MemoryLabStore implements ILabStore {
     return true;
   }
 
-  async createSession(userId: string, tokenHash: string): Promise<SessionRecord> {
-    const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
-    const idleExpiresAt = new Date(nowMs + SESSION_IDLE_TTL_MS);
-    const absoluteExpiresAt = new Date(nowMs + SESSION_ABSOLUTE_TTL_MS);
-    const session: SessionRecord = {
-      id: crypto.randomUUID(),
-      userId,
-      tokenHash,
-      createdAt: nowIso,
-      lastActiveAt: nowIso,
-      rotatedAt: nowIso,
-      idleExpiresAt,
-      absoluteExpiresAt,
-      expiresAt: idleExpiresAt,
+  async createRefreshToken(input: CreateRefreshTokenInput): Promise<RefreshTokenRecord> {
+    const record: RefreshTokenRecord = {
+      id: input.id,
+      userId: input.userId,
+      familyId: input.familyId,
+      tokenHash: input.tokenHash,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(input.expiresAt),
+      familyAbsoluteExpiresAt: new Date(input.familyAbsoluteExpiresAt),
+      revokedAt: null,
+      replacedByTokenHash: null,
     };
-    this.sessionsByHash.set(tokenHash, session);
-    return session;
+    this.refreshTokensByHash.set(record.tokenHash, record);
+    return normalizeRefreshTokenRecord(record);
   }
 
-  async findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null> {
-    const raw = this.sessionsByHash.get(tokenHash);
+  async findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenRecord | null> {
+    const raw = this.refreshTokensByHash.get(tokenHash);
     if (!raw) return null;
-    const session = normalizeSessionRecord(raw);
-    if (isSessionExpired(session)) {
-      this.sessionsByHash.delete(tokenHash);
+    const record = normalizeRefreshTokenRecord(raw);
+    if (record.expiresAt.getTime() <= Date.now()) {
+      this.refreshTokensByHash.delete(tokenHash);
       return null;
     }
-    return session;
+    // Intentionally return revoked records so callers can trigger reuse detection.
+    return record;
   }
 
-  async touchSession(tokenHash: string, nowMs = Date.now()): Promise<SessionRecord | null> {
-    const raw = this.sessionsByHash.get(tokenHash);
-    if (!raw) return null;
-    const session = normalizeSessionRecord(raw);
-    if (isSessionExpired(session, nowMs)) {
-      this.sessionsByHash.delete(tokenHash);
-      return null;
-    }
-    const nextIdleMs = Math.min(nowMs + SESSION_IDLE_TTL_MS, session.absoluteExpiresAt.getTime());
-    const nextIdle = new Date(nextIdleMs);
-    const updated: SessionRecord = {
-      ...session,
-      lastActiveAt: new Date(nowMs).toISOString(),
-      idleExpiresAt: nextIdle,
-      expiresAt: nextIdle,
-    };
-    this.sessionsByHash.set(tokenHash, updated);
-    return updated;
-  }
-
-  async rotateSessionToken(
+  async rotateRefreshToken(
     oldTokenHash: string,
-    newTokenHash: string,
-    nowMs = Date.now()
-  ): Promise<SessionRecord | null> {
-    const raw = this.sessionsByHash.get(oldTokenHash);
+    nextRecord: CreateRefreshTokenInput
+  ): Promise<RefreshTokenRecord | null> {
+    const raw = this.refreshTokensByHash.get(oldTokenHash);
     if (!raw) return null;
-    const session = normalizeSessionRecord(raw);
-    if (isSessionExpired(session, nowMs)) {
-      this.sessionsByHash.delete(oldTokenHash);
+    const existing = normalizeRefreshTokenRecord(raw);
+    const nowMs = Date.now();
+    if (existing.expiresAt.getTime() <= nowMs) {
+      this.refreshTokensByHash.delete(oldTokenHash);
       return null;
     }
+    if (existing.revokedAt !== null) {
+      return null;
+    }
+
     const nowIso = new Date(nowMs).toISOString();
-    const nextIdleMs = Math.min(nowMs + SESSION_IDLE_TTL_MS, session.absoluteExpiresAt.getTime());
-    const nextIdle = new Date(nextIdleMs);
-    const updated: SessionRecord = {
-      ...session,
-      tokenHash: newTokenHash,
-      lastActiveAt: nowIso,
-      rotatedAt: nowIso,
-      idleExpiresAt: nextIdle,
-      expiresAt: nextIdle,
+    this.refreshTokensByHash.set(oldTokenHash, {
+      ...existing,
+      revokedAt: nowIso,
+      replacedByTokenHash: nextRecord.tokenHash,
+    });
+
+    const created: RefreshTokenRecord = {
+      id: nextRecord.id,
+      userId: nextRecord.userId,
+      familyId: nextRecord.familyId,
+      tokenHash: nextRecord.tokenHash,
+      createdAt: nowIso,
+      expiresAt: new Date(nextRecord.expiresAt),
+      familyAbsoluteExpiresAt: new Date(nextRecord.familyAbsoluteExpiresAt),
+      revokedAt: null,
+      replacedByTokenHash: null,
     };
-    this.sessionsByHash.delete(oldTokenHash);
-    this.sessionsByHash.set(newTokenHash, updated);
-    return updated;
+    this.refreshTokensByHash.set(created.tokenHash, created);
+    return normalizeRefreshTokenRecord(created);
   }
 
-  async deleteSessionByTokenHash(tokenHash: string): Promise<void> {
-    this.sessionsByHash.delete(tokenHash);
-  }
-
-  async deleteOtherSessionsForUser(userId: string, keepTokenHash?: string): Promise<void> {
-    for (const [hash, session] of this.sessionsByHash.entries()) {
-      if (session.userId === userId && hash !== keepTokenHash) {
-        this.sessionsByHash.delete(hash);
+  async revokeRefreshTokenFamily(familyId: string): Promise<void> {
+    const nowIso = new Date().toISOString();
+    for (const [hash, record] of this.refreshTokensByHash.entries()) {
+      if (record.familyId === familyId && record.revokedAt === null) {
+        this.refreshTokensByHash.set(hash, { ...record, revokedAt: nowIso });
       }
     }
   }
 
-  async deleteAllSessionsForUser(userId: string): Promise<void> {
-    for (const [hash, session] of this.sessionsByHash.entries()) {
-      if (session.userId === userId) {
-        this.sessionsByHash.delete(hash);
+  async revokeOtherRefreshTokenFamilies(userId: string, keepFamilyId?: string): Promise<void> {
+    const nowIso = new Date().toISOString();
+    for (const [hash, record] of this.refreshTokensByHash.entries()) {
+      if (
+        record.userId === userId &&
+        record.revokedAt === null &&
+        (!keepFamilyId || record.familyId !== keepFamilyId)
+      ) {
+        this.refreshTokensByHash.set(hash, { ...record, revokedAt: nowIso });
+      }
+    }
+  }
+
+  async deleteAllRefreshTokensForUser(userId: string): Promise<void> {
+    for (const [hash, record] of this.refreshTokensByHash.entries()) {
+      if (record.userId === userId) {
+        this.refreshTokensByHash.delete(hash);
       }
     }
   }
@@ -398,14 +379,14 @@ export class MemoryLabStore implements ILabStore {
 export class MongoLabStore implements ILabStore {
   readonly storageMode: StorageMode = 'mongodb';
   private users: Collection<UserRecord>;
-  private sessions: Collection<SessionRecord>;
+  private refreshTokens: Collection<RefreshTokenRecord>;
   private rateLimits: Collection<RateLimitBucketRecord>;
   private labRuns: Collection<LabRunRecord>;
   private savedRigs: Collection<SavedRigRecord>;
 
   constructor(db: Db) {
     this.users = db.collection<UserRecord>('users');
-    this.sessions = db.collection<SessionRecord>('sessions');
+    this.refreshTokens = db.collection<RefreshTokenRecord>('refresh_tokens');
     this.rateLimits = db.collection<RateLimitBucketRecord>('rate_limits');
     this.labRuns = db.collection<LabRunRecord>('lab_runs');
     this.savedRigs = db.collection<SavedRigRecord>('saved_rigs');
@@ -415,9 +396,10 @@ export class MongoLabStore implements ILabStore {
     await Promise.all([
       this.users.createIndex({ email: 1 }, { unique: true }),
       this.users.createIndex({ id: 1 }, { unique: true }),
-      this.sessions.createIndex({ tokenHash: 1 }, { unique: true }),
-      this.sessions.createIndex({ userId: 1 }),
-      this.sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      this.refreshTokens.createIndex({ tokenHash: 1 }, { unique: true }),
+      this.refreshTokens.createIndex({ userId: 1 }),
+      this.refreshTokens.createIndex({ familyId: 1 }),
+      this.refreshTokens.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       this.rateLimits.createIndex({ key: 1 }, { unique: true }),
       this.rateLimits.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       this.labRuns.createIndex({ userId: 1, createdAt: -1 }),
@@ -509,97 +491,103 @@ export class MongoLabStore implements ILabStore {
     const res = await this.users.deleteOne({ id: userId });
     if (res.deletedCount !== 1) return false;
     await Promise.all([
-      this.sessions.deleteMany({ userId }),
+      this.refreshTokens.deleteMany({ userId }),
       this.labRuns.deleteMany({ userId }),
       this.savedRigs.deleteMany({ userId }),
     ]);
     return true;
   }
 
-  async createSession(userId: string, tokenHash: string): Promise<SessionRecord> {
-    const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
-    const idleExpiresAt = new Date(nowMs + SESSION_IDLE_TTL_MS);
-    const absoluteExpiresAt = new Date(nowMs + SESSION_ABSOLUTE_TTL_MS);
-    const session: SessionRecord = {
-      id: crypto.randomUUID(),
-      userId,
-      tokenHash,
-      createdAt: nowIso,
-      lastActiveAt: nowIso,
-      rotatedAt: nowIso,
-      idleExpiresAt,
-      absoluteExpiresAt,
-      expiresAt: idleExpiresAt,
+  async createRefreshToken(input: CreateRefreshTokenInput): Promise<RefreshTokenRecord> {
+    const record: RefreshTokenRecord = {
+      id: input.id,
+      userId: input.userId,
+      familyId: input.familyId,
+      tokenHash: input.tokenHash,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(input.expiresAt),
+      familyAbsoluteExpiresAt: new Date(input.familyAbsoluteExpiresAt),
+      revokedAt: null,
+      replacedByTokenHash: null,
     };
-    await this.sessions.insertOne({ ...session });
-    return session;
+    await this.refreshTokens.insertOne({ ...record });
+    return normalizeRefreshTokenRecord(record);
   }
 
-  async findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null> {
-    const raw = await this.sessions.findOne({ tokenHash }, { projection: { _id: 0 } });
+  async findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenRecord | null> {
+    const raw = await this.refreshTokens.findOne({ tokenHash }, { projection: { _id: 0 } });
     if (!raw) return null;
-    const session = normalizeSessionRecord(raw);
-    if (isSessionExpired(session)) {
-      await this.sessions.deleteOne({ tokenHash });
+    const record = normalizeRefreshTokenRecord(raw);
+    if (record.expiresAt.getTime() <= Date.now()) {
+      await this.refreshTokens.deleteOne({ tokenHash });
       return null;
     }
-    return session;
+    // Intentionally return revoked records so callers can trigger reuse detection.
+    return record;
   }
 
-  async touchSession(tokenHash: string, nowMs = Date.now()): Promise<SessionRecord | null> {
-    const session = await this.findSessionByTokenHash(tokenHash);
-    if (!session) return null;
-    const nextIdleMs = Math.min(nowMs + SESSION_IDLE_TTL_MS, session.absoluteExpiresAt.getTime());
-    const nextIdle = new Date(nextIdleMs);
-    const lastActiveAt = new Date(nowMs).toISOString();
-    await this.sessions.updateOne(
-      { tokenHash },
-      { $set: { lastActiveAt, idleExpiresAt: nextIdle, expiresAt: nextIdle } }
-    );
-    return { ...session, lastActiveAt, idleExpiresAt: nextIdle, expiresAt: nextIdle };
-  }
-
-  async rotateSessionToken(
+  async rotateRefreshToken(
     oldTokenHash: string,
-    newTokenHash: string,
-    nowMs = Date.now()
-  ): Promise<SessionRecord | null> {
-    const session = await this.findSessionByTokenHash(oldTokenHash);
-    if (!session) return null;
+    nextRecord: CreateRefreshTokenInput
+  ): Promise<RefreshTokenRecord | null> {
+    const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
-    const nextIdleMs = Math.min(nowMs + SESSION_IDLE_TTL_MS, session.absoluteExpiresAt.getTime());
-    const nextIdle = new Date(nextIdleMs);
-    const result = await this.sessions.findOneAndUpdate(
-      { tokenHash: oldTokenHash },
+    const claimed = await this.refreshTokens.findOneAndUpdate(
+      {
+        tokenHash: oldTokenHash,
+        revokedAt: null,
+        expiresAt: { $gt: new Date(nowMs) },
+      },
       {
         $set: {
-          tokenHash: newTokenHash,
-          lastActiveAt: nowIso,
-          rotatedAt: nowIso,
-          idleExpiresAt: nextIdle,
-          expiresAt: nextIdle,
+          revokedAt: nowIso,
+          replacedByTokenHash: nextRecord.tokenHash,
         },
       },
-      { returnDocument: 'after', projection: { _id: 0 } }
+      { returnDocument: 'before', projection: { _id: 0 } }
     );
-    return result ? normalizeSessionRecord(result) : null;
+    if (!claimed) return null;
+
+    const created: RefreshTokenRecord = {
+      id: nextRecord.id,
+      userId: nextRecord.userId,
+      familyId: nextRecord.familyId,
+      tokenHash: nextRecord.tokenHash,
+      createdAt: nowIso,
+      expiresAt: new Date(nextRecord.expiresAt),
+      familyAbsoluteExpiresAt: new Date(nextRecord.familyAbsoluteExpiresAt),
+      revokedAt: null,
+      replacedByTokenHash: null,
+    };
+    await this.refreshTokens.insertOne({ ...created });
+    return normalizeRefreshTokenRecord(created);
   }
 
-  async deleteSessionByTokenHash(tokenHash: string): Promise<void> {
-    await this.sessions.deleteOne({ tokenHash });
+  async revokeRefreshTokenFamily(familyId: string): Promise<void> {
+    const nowIso = new Date().toISOString();
+    await this.refreshTokens.updateMany(
+      { familyId, revokedAt: null },
+      { $set: { revokedAt: nowIso } }
+    );
   }
 
-  async deleteOtherSessionsForUser(userId: string, keepTokenHash?: string): Promise<void> {
-    if (keepTokenHash) {
-      await this.sessions.deleteMany({ userId, tokenHash: { $ne: keepTokenHash } });
+  async revokeOtherRefreshTokenFamilies(userId: string, keepFamilyId?: string): Promise<void> {
+    const nowIso = new Date().toISOString();
+    if (keepFamilyId) {
+      await this.refreshTokens.updateMany(
+        { userId, revokedAt: null, familyId: { $ne: keepFamilyId } },
+        { $set: { revokedAt: nowIso } }
+      );
     } else {
-      await this.sessions.deleteMany({ userId });
+      await this.refreshTokens.updateMany(
+        { userId, revokedAt: null },
+        { $set: { revokedAt: nowIso } }
+      );
     }
   }
 
-  async deleteAllSessionsForUser(userId: string): Promise<void> {
-    await this.sessions.deleteMany({ userId });
+  async deleteAllRefreshTokensForUser(userId: string): Promise<void> {
+    await this.refreshTokens.deleteMany({ userId });
   }
 
   async incrementRateLimit(

@@ -7,6 +7,7 @@ import {
   postChangePassword,
   postLogin,
   postLogout,
+  postRefresh,
   postRegister,
 } from '../controllers/authController';
 import { requireAuth } from '../middleware/authMiddleware';
@@ -39,6 +40,14 @@ const loginRateLimiter = createRateLimiter({
   message: 'Too many login attempts. Please try again later.',
 });
 
+const refreshRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 60,
+  keyPrefix: 'auth_refresh',
+  usePersistentStore: true,
+  message: 'Too many token refresh attempts. Please try again later.',
+});
+
 const passwordRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   maxRequests: 10,
@@ -67,4 +76,5 @@ authRouter.post(
 );
 authRouter.post('/register', registerRateLimiter, asyncHandler(postRegister));
 authRouter.post('/login', loginRateLimiter, asyncHandler(postLogin));
+authRouter.post('/refresh', refreshRateLimiter, asyncHandler(postRefresh));
 authRouter.post('/logout', asyncHandler(postLogout));

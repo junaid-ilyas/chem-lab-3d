@@ -45,6 +45,7 @@ export const AccountPage: React.FC = () => {
   const [rigs, setRigs] = useState<SavedRigRecord[]>([]);
   const [loadingRuns, setLoadingRuns] = useState(false);
   const [deletingRigId, setDeletingRigId] = useState<string | null>(null);
+  const [rigError, setRigError] = useState<string | null>(null);
 
   // Edit Display Name state
   const [editingName, setEditingName] = useState(false);
@@ -191,9 +192,12 @@ export const AccountPage: React.FC = () => {
 
   const handleDeleteRig = async (rigId: string) => {
     setDeletingRigId(rigId);
+    setRigError(null);
     try {
       await apiClient.deleteSavedRig(rigId);
       setRigs((prev) => prev.filter((r) => r.id !== rigId));
+    } catch (err) {
+      setRigError(err instanceof Error ? err.message : 'Unable to delete saved rig.');
     } finally {
       setDeletingRigId(null);
     }
@@ -395,9 +399,11 @@ export const AccountPage: React.FC = () => {
                     <div className="flex items-start gap-2.5 rounded-lg bg-[#eae5d8] border border-[#cdc7b5] p-3">
                       <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-[#141416] block">Hardened Cookie &amp; CSRF Defense</strong>
-                        Sliding 7-day / 30-day max HTTP-only session with scrypt (N=32768) hashing,
-                        automatic token rotation, and double-submit CSRF protection.
+                        <strong className="text-[#141416] block">
+                          JWT Access (15m) + Rotating Refresh (7d / 30d) HttpOnly Cookies
+                        </strong>
+                        Automatic refresh rotation with reuse detection, scrypt (N=32768) password
+                        hashing, and double-submit CSRF protection.
                       </div>
                     </div>
                   </div>
@@ -528,6 +534,15 @@ export const AccountPage: React.FC = () => {
                   Save custom bench setups from the Apparatus Builder drawer
                 </span>
               </div>
+
+              {rigError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900"
+                >
+                  {rigError}
+                </div>
+              )}
 
               {rigs.length === 0 ? (
                 <p className="text-xs text-neutral-700 rounded-xl border border-[#cdc7b5] bg-[#eae5d8] p-4">

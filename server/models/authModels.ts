@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
 
 export type UserRole = 'user';
@@ -121,23 +122,183 @@ export interface UserRecord extends UserPublic {
   authProviders?: AuthProviderLink[];
 }
 
-export interface SessionRecord {
+export interface RefreshTokenRecord {
   id: string;
   userId: string;
+  familyId: string;
   tokenHash: string;
   createdAt: string;
-  lastActiveAt: string;
-  rotatedAt: string;
-  idleExpiresAt: Date;
-  absoluteExpiresAt: Date;
-  /** Minimum of idleExpiresAt and absoluteExpiresAt; indexed for MongoDB TTL auto-expiry. */
   expiresAt: Date;
+  familyAbsoluteExpiresAt: Date;
+  revokedAt: string | null;
+  replacedByTokenHash: string | null;
 }
 
-export const SESSION_IDLE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days sliding window
-export const SESSION_TTL_MS = SESSION_IDLE_TTL_MS; // backwards-compatible export
-export const SESSION_ABSOLUTE_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days hard cap
-export const SESSION_ROTATION_INTERVAL_MS = 1000 * 60 * 60 * 24; // 24 hours sliding token rotation
+export interface AccessTokenClaims {
+  sub: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  typ: 'access';
+  iss: string;
+  aud: string;
+  jti: string;
+  iat?: number;
+  exp?: number;
+}
+
+export interface RefreshTokenClaims {
+  sub: string;
+  fid: string;
+  typ: 'refresh';
+  iss: string;
+  aud: string;
+  jti: string;
+  iat?: number;
+  exp?: number;
+}
+
+export const ACCESS_TOKEN_TTL_SEC = 15 * 60; // 15 minutes
+export const REFRESH_TOKEN_TTL_SEC = 7 * 24 * 60 * 60; // 7 days idle TTL
+export const SESSION_IDLE_TTL_MS = REFRESH_TOKEN_TTL_SEC * 1000; // Shared with CSRF cookie TTL
+export const REFRESH_FAMILY_ABSOLUTE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days family hard cap
+export const JWT_ISSUER = 'chemlab-3d';
+export const JWT_AUDIENCE = 'chemlab-3d-web';
+
+const encoder = new TextEncoder();
+let ephemeralAccessSecret: string | null = null;
+let ephemeralRefreshSecret: string | null = null;
+
+function getAccessSecretKey(): Uint8Array {
+  const configured = process.env.JWT_ACCESS_SECRET?.trim();
+  if (configured && configured.length > 0) {
+    return encoder.encode(configured);
+  }
+  if (!ephemeralAccessSecret) {
+    ephemeralAccessSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return encoder.encode(ephemeralAccessSecret);
+}
+
+function getRefreshSecretKey(): Uint8Array {
+  const configured = process.env.JWT_REFRESH_SECRET?.trim();
+  if (configured && configured.length > 0) {
+    return encoder.encode(configured);
+  }
+  if (!ephemeralRefreshSecret) {
+    ephemeralRefreshSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return encoder.encode(ephemeralRefreshSecret);
+}
+
+export async function signAccessToken(user: UserPublic): Promise<string> {
+  const jti = crypto.randomUUID();
+  return new SignJWT({
+    email: user.email,
+    name: user.name,
+    role: 'user' as UserRole,
+    typ: 'access',
+  })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(user.id)
+    .setIssuer(JWT_ISSUER)
+    .setAudience(JWT_AUDIENCE)
+    .setJti(jti)
+    .setIssuedAt()
+    .setExpirationTime(`${ACCESS_TOKEN_TTL_SEC}s`)
+    .sign(getAccessSecretKey());
+}
+
+export async function verifyAccessToken(token: string): Promise<AccessTokenClaims | null> {
+  try {
+    const { payload } = await jwtVerify(token, getAccessSecretKey(), {
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+      algorithms: ['HS256'],
+    });
+    if (
+      payload.typ !== 'access' ||
+      typeof payload.sub !== 'string' ||
+      payload.sub.length === 0 ||
+      typeof payload.email !== 'string' ||
+      typeof payload.name !== 'string' ||
+      payload.role !== 'user' ||
+      typeof payload.jti !== 'string' ||
+      payload.jti.length === 0
+    ) {
+      return null;
+    }
+    return {
+      sub: payload.sub,
+      email: payload.email,
+      name: payload.name,
+      role: 'user',
+      typ: 'access',
+      iss: JWT_ISSUER,
+      aud: JWT_AUDIENCE,
+      jti: payload.jti,
+      iat: payload.iat,
+      exp: payload.exp,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function signRefreshToken(
+  userId: string,
+  familyId: string,
+  expiresAtMs?: number
+): Promise<string> {
+  const jti = crypto.randomUUID();
+  const targetMs = expiresAtMs ?? Date.now() + REFRESH_TOKEN_TTL_SEC * 1000;
+  const expSec = Math.floor(targetMs / 1000);
+  return new SignJWT({
+    fid: familyId,
+    typ: 'refresh',
+  })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(userId)
+    .setIssuer(JWT_ISSUER)
+    .setAudience(JWT_AUDIENCE)
+    .setJti(jti)
+    .setIssuedAt()
+    .setExpirationTime(expSec)
+    .sign(getRefreshSecretKey());
+}
+
+export async function verifyRefreshToken(token: string): Promise<RefreshTokenClaims | null> {
+  try {
+    const { payload } = await jwtVerify(token, getRefreshSecretKey(), {
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+      algorithms: ['HS256'],
+    });
+    if (
+      payload.typ !== 'refresh' ||
+      typeof payload.sub !== 'string' ||
+      payload.sub.length === 0 ||
+      typeof payload.fid !== 'string' ||
+      payload.fid.length === 0 ||
+      typeof payload.jti !== 'string' ||
+      payload.jti.length === 0
+    ) {
+      return null;
+    }
+    return {
+      sub: payload.sub,
+      fid: payload.fid,
+      typ: 'refresh',
+      iss: JWT_ISSUER,
+      aud: JWT_AUDIENCE,
+      jti: payload.jti,
+      iat: payload.iat,
+      exp: payload.exp,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export const LOCKOUT_THRESHOLD_1 = 5;
 export const LOCKOUT_DURATION_1_MS = 5 * 60 * 1000; // 5 minutes
@@ -252,11 +413,7 @@ export function getDummyPasswordHash(): Promise<string> {
   return dummyPasswordHashPromise;
 }
 
-export function generateSessionToken(): string {
-  return crypto.randomBytes(32).toString('hex');
-}
-
-export function hashSessionToken(token: string): string {
+export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 

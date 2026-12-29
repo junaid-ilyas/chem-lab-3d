@@ -1,21 +1,19 @@
 import { NextFunction, Request, Response } from 'express';
 import { getStore } from '../config/database';
 import {
-  SESSION_IDLE_TTL_MS,
-  SESSION_ROTATION_INTERVAL_MS,
-  SESSION_TTL_MS,
+  ACCESS_TOKEN_TTL_SEC,
+  REFRESH_TOKEN_TTL_SEC,
   UserPublic,
-  generateSessionToken,
-  hashSessionToken,
   toPublicUser,
+  verifyAccessToken,
 } from '../models/authModels';
 
-export const SESSION_COOKIE_NAME = 'chemlab_session';
-const TOUCH_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
+export const ACCESS_COOKIE_NAME = 'chemlab_access';
+export const REFRESH_COOKIE_NAME = 'chemlab_refresh';
 
 export interface AuthenticatedRequest extends Request {
   authUser?: UserPublic;
-  sessionTokenHash?: string;
+  hasRefreshCookie?: boolean;
 }
 
 export function isSecureCookie(): boolean {
@@ -45,74 +43,75 @@ export function parseCookieHeader(header: string | undefined): Record<string, st
   return cookies;
 }
 
-export function setSessionCookie(res: Response, token: string, maxAgeMs = SESSION_TTL_MS): void {
-  res.cookie(SESSION_COOKIE_NAME, token, {
+export function setAccessCookie(res: Response, accessToken: string): void {
+  res.cookie(ACCESS_COOKIE_NAME, accessToken, {
     httpOnly: true,
     sameSite: 'lax',
     secure: isSecureCookie(),
-    maxAge: maxAgeMs,
+    maxAge: ACCESS_TOKEN_TTL_SEC * 1000,
     path: '/',
   });
 }
 
-export function clearSessionCookie(res: Response): void {
-  res.clearCookie(SESSION_COOKIE_NAME, {
+export function setAuthCookies(
+  res: Response,
+  accessToken: string,
+  refreshToken: string,
+  refreshMaxAgeMs = REFRESH_TOKEN_TTL_SEC * 1000
+): void {
+  setAccessCookie(res, accessToken);
+  res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isSecureCookie(),
+    maxAge: refreshMaxAgeMs,
+    path: '/api/auth',
+  });
+}
+
+export function clearAuthCookies(res: Response): void {
+  res.clearCookie(ACCESS_COOKIE_NAME, {
     httpOnly: true,
     sameSite: 'lax',
     secure: isSecureCookie(),
     path: '/',
+  });
+  res.clearCookie(REFRESH_COOKIE_NAME, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isSecureCookie(),
+    path: '/api/auth',
   });
 }
 
 export async function attachAuth(
   req: AuthenticatedRequest,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
     const cookies = parseCookieHeader(req.headers.cookie);
-    const rawToken = cookies[SESSION_COOKIE_NAME];
-    if (!rawToken) {
+    req.hasRefreshCookie = Boolean(cookies[REFRESH_COOKIE_NAME]);
+
+    const rawAccessToken = cookies[ACCESS_COOKIE_NAME];
+    if (!rawAccessToken) {
       next();
       return;
     }
 
-    const tokenHash = hashSessionToken(rawToken);
-    const store = getStore();
-    const session = await store.findSessionByTokenHash(tokenHash);
-    if (!session) {
+    const claims = await verifyAccessToken(rawAccessToken);
+    if (!claims) {
       next();
       return;
     }
 
-    const user = await store.findUserById(session.userId);
+    const user = await getStore().findUserById(claims.sub);
     if (!user) {
       next();
       return;
     }
 
     req.authUser = toPublicUser(user);
-    req.sessionTokenHash = tokenHash;
-
-    const nowMs = Date.now();
-    const rotatedMs = new Date(session.rotatedAt).getTime();
-    const lastActiveMs = new Date(session.lastActiveAt).getTime();
-
-    if (nowMs - rotatedMs >= SESSION_ROTATION_INTERVAL_MS) {
-      const nextToken = generateSessionToken();
-      const nextHash = hashSessionToken(nextToken);
-      const rotated = await store.rotateSessionToken(tokenHash, nextHash, nowMs);
-      if (rotated) {
-        req.sessionTokenHash = nextHash;
-        const remainingMs = Math.max(
-          1000,
-          Math.min(SESSION_IDLE_TTL_MS, rotated.absoluteExpiresAt.getTime() - nowMs)
-        );
-        setSessionCookie(res, nextToken, remainingMs);
-      }
-    } else if (nowMs - lastActiveMs >= TOUCH_INTERVAL_MS) {
-      await store.touchSession(tokenHash, nowMs);
-    }
   } catch (error) {
     console.error('Auth middleware error:', error);
   }
