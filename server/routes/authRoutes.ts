@@ -1,20 +1,15 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import {
   deleteMe,
-  deleteSession,
-  getAuditLogs,
   getCsrfToken,
   getMe,
-  getSessions,
-  patchAdminUserRole,
   patchMe,
   postChangePassword,
   postLogin,
   postLogout,
-  postLogoutAll,
   postRegister,
 } from '../controllers/authController';
-import { requireAuth, requireRole } from '../middleware/authMiddleware';
+import { requireAuth } from '../middleware/authMiddleware';
 import { asyncHandler } from '../middleware/errorHandler';
 import { createRateLimiter } from '../middleware/rateLimit';
 
@@ -73,13 +68,3 @@ authRouter.post(
 authRouter.post('/register', registerRateLimiter, asyncHandler(postRegister));
 authRouter.post('/login', loginRateLimiter, asyncHandler(postLogin));
 authRouter.post('/logout', asyncHandler(postLogout));
-authRouter.post('/logout-all', requireAuth, asyncHandler(postLogoutAll));
-authRouter.get('/sessions', requireAuth, asyncHandler(getSessions));
-authRouter.delete('/sessions/:sessionId', requireAuth, asyncHandler(deleteSession));
-authRouter.get('/audit-logs', requireAuth, asyncHandler(getAuditLogs));
-authRouter.patch(
-  '/admin/users/:userId/role',
-  requireAuth,
-  requireRole('admin'),
-  asyncHandler(patchAdminUserRole)
-);

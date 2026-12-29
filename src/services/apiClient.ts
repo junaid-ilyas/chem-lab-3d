@@ -4,7 +4,7 @@ import { BinaryMixtureId, DistillationApparatusMode, ReceiverCutId } from '../ty
 import { BunsenAirMode } from '../types/salt';
 
 export type StorageMode = 'mongodb' | 'memory';
-export type UserRole = 'student' | 'instructor' | 'admin';
+export type UserRole = 'user';
 
 export interface UserPublic {
   id: string;
@@ -13,39 +13,6 @@ export interface UserPublic {
   role: UserRole;
   createdAt: string;
   emailVerifiedAt?: string | null;
-}
-
-export interface SessionPublic {
-  id: string;
-  createdAt: string;
-  lastActiveAt: string;
-  userAgent: string;
-  ipPrefix: string;
-  isCurrent: boolean;
-}
-
-export type AuthAuditEventType =
-  | 'register'
-  | 'login_success'
-  | 'login_failed'
-  | 'account_locked'
-  | 'password_changed'
-  | 'password_reset'
-  | 'session_revoked'
-  | 'logout_all'
-  | 'email_verified'
-  | 'role_updated'
-  | 'account_deleted';
-
-export interface AuthAuditLogRecord {
-  id: string;
-  userId: string | null;
-  email?: string;
-  event: AuthAuditEventType;
-  timestamp: string;
-  ipPrefix: string;
-  userAgent: string;
-  detail?: string;
 }
 
 export interface LabRunPayload {
@@ -356,29 +323,6 @@ export const apiClient = {
     return requestJson<{ ok: boolean }>('/api/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
-    });
-  },
-
-  listSessions(): Promise<{ sessions: SessionPublic[] }> {
-    return requestJson<{ sessions: SessionPublic[] }>('/api/auth/sessions', {
-      method: 'GET',
-    });
-  },
-
-  revokeSession(sessionId: string): Promise<{ ok: boolean }> {
-    return requestJson<{ ok: boolean }>(
-      `/api/auth/sessions/${encodeURIComponent(sessionId)}`,
-      { method: 'DELETE' }
-    );
-  },
-
-  logoutAll(): Promise<{ ok: boolean }> {
-    return requestJson<{ ok: boolean }>('/api/auth/logout-all', { method: 'POST' });
-  },
-
-  listAuditLogs(): Promise<{ logs: AuthAuditLogRecord[] }> {
-    return requestJson<{ logs: AuthAuditLogRecord[] }>('/api/auth/audit-logs', {
-      method: 'GET',
     });
   },
 

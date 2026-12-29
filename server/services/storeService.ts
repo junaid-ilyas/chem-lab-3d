@@ -1,13 +1,10 @@
 import crypto from 'node:crypto';
 import { Collection, Db } from 'mongodb';
 import {
-  AuthAuditLogRecord,
   SESSION_ABSOLUTE_TTL_MS,
   SESSION_IDLE_TTL_MS,
-  SessionMetadata,
   SessionRecord,
   UserRecord,
-  UserRole,
   computeLockoutUntil,
 } from '../models/authModels';
 import { CreateLabRunInput, ExperimentKind, LabRunRecord } from '../models/labRunModels';
@@ -30,11 +27,9 @@ export interface ILabStore {
     name: string;
     email: string;
     passwordHash: string;
-    role?: UserRole;
   }): Promise<UserRecord>;
   updateUserName(userId: string, name: string): Promise<UserRecord | null>;
   updateUserPassword(userId: string, newPasswordHash: string): Promise<boolean>;
-  updateUserRole(userId: string, role: UserRole): Promise<UserRecord | null>;
   recordFailedLogin(
     userId: string,
     nowMs?: number
@@ -42,11 +37,7 @@ export interface ILabStore {
   clearFailedLogins(userId: string): Promise<void>;
   deleteUserCascade(userId: string): Promise<boolean>;
 
-  createSession(
-    userId: string,
-    tokenHash: string,
-    meta?: SessionMetadata
-  ): Promise<SessionRecord>;
+  createSession(userId: string, tokenHash: string): Promise<SessionRecord>;
   findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null>;
   touchSession(tokenHash: string, nowMs?: number): Promise<SessionRecord | null>;
   rotateSessionToken(
@@ -54,16 +45,9 @@ export interface ILabStore {
     newTokenHash: string,
     nowMs?: number
   ): Promise<SessionRecord | null>;
-  listSessionsByUser(userId: string): Promise<SessionRecord[]>;
-  deleteSessionById(userId: string, sessionId: string): Promise<boolean>;
   deleteSessionByTokenHash(tokenHash: string): Promise<void>;
   deleteOtherSessionsForUser(userId: string, keepTokenHash?: string): Promise<void>;
   deleteAllSessionsForUser(userId: string): Promise<void>;
-
-  appendAuditLog(
-    entry: Omit<AuthAuditLogRecord, 'id' | 'timestamp'>
-  ): Promise<AuthAuditLogRecord>;
-  listAuditLogsByUser(userId: string, limit?: number): Promise<AuthAuditLogRecord[]>;
 
   incrementRateLimit?(
     key: string,
@@ -80,7 +64,6 @@ export interface ILabStore {
 }
 
 export const MAX_RUNS_PER_USER = 100;
-const MAX_AUDIT_LOGS_PER_USER = 500;
 
 function normalizeSessionRecord(raw: SessionRecord): SessionRecord {
   const createdMs = new Date(raw.createdAt).getTime();
@@ -97,14 +80,15 @@ function normalizeSessionRecord(raw: SessionRecord): SessionRecord {
   );
 
   return {
-    ...raw,
+    id: raw.id,
+    userId: raw.userId,
+    tokenHash: raw.tokenHash,
+    createdAt: raw.createdAt,
     lastActiveAt: raw.lastActiveAt || raw.createdAt,
     rotatedAt: raw.rotatedAt || raw.createdAt,
     idleExpiresAt,
     absoluteExpiresAt,
     expiresAt: effectiveExpiresAt,
-    userAgent: raw.userAgent || 'Unknown client',
-    ipPrefix: raw.ipPrefix || 'local',
   };
 }
 
@@ -119,7 +103,7 @@ function isSessionExpired(session: SessionRecord, nowMs = Date.now()): boolean {
 function normalizeUserRecord(raw: UserRecord): UserRecord {
   return {
     ...raw,
-    role: raw.role ?? 'student',
+    role: 'user',
     emailVerifiedAt: raw.emailVerifiedAt ?? null,
     failedLoginAttempts: raw.failedLoginAttempts ?? 0,
     lockedUntil: raw.lockedUntil ?? null,
@@ -132,7 +116,6 @@ export class MemoryLabStore implements ILabStore {
   private usersById = new Map<string, UserRecord>();
   private usersByEmail = new Map<string, UserRecord>();
   private sessionsByHash = new Map<string, SessionRecord>();
-  private auditLogsByUser = new Map<string, AuthAuditLogRecord[]>();
   private runsById = new Map<string, LabRunRecord>();
   private rigsById = new Map<string, SavedRigRecord>();
 
@@ -150,7 +133,6 @@ export class MemoryLabStore implements ILabStore {
     name: string;
     email: string;
     passwordHash: string;
-    role?: UserRole;
   }): Promise<UserRecord> {
     const email = input.email.toLowerCase();
     const user: UserRecord = {
@@ -158,7 +140,7 @@ export class MemoryLabStore implements ILabStore {
       name: input.name,
       email,
       passwordHash: input.passwordHash,
-      role: input.role ?? 'student',
+      role: 'user',
       createdAt: new Date().toISOString(),
       emailVerifiedAt: null,
       failedLoginAttempts: 0,
@@ -186,15 +168,6 @@ export class MemoryLabStore implements ILabStore {
     this.usersById.set(userId, updated);
     this.usersByEmail.set(updated.email, updated);
     return true;
-  }
-
-  async updateUserRole(userId: string, role: UserRole): Promise<UserRecord | null> {
-    const existing = this.usersById.get(userId);
-    if (!existing) return null;
-    const updated: UserRecord = { ...normalizeUserRecord(existing), role };
-    this.usersById.set(userId, updated);
-    this.usersByEmail.set(updated.email, updated);
-    return updated;
   }
 
   async recordFailedLogin(
@@ -245,11 +218,7 @@ export class MemoryLabStore implements ILabStore {
     return true;
   }
 
-  async createSession(
-    userId: string,
-    tokenHash: string,
-    meta?: SessionMetadata
-  ): Promise<SessionRecord> {
+  async createSession(userId: string, tokenHash: string): Promise<SessionRecord> {
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
     const idleExpiresAt = new Date(nowMs + SESSION_IDLE_TTL_MS);
@@ -264,8 +233,6 @@ export class MemoryLabStore implements ILabStore {
       idleExpiresAt,
       absoluteExpiresAt,
       expiresAt: idleExpiresAt,
-      userAgent: meta?.userAgent || 'Unknown client',
-      ipPrefix: meta?.ipPrefix || 'local',
     };
     this.sessionsByHash.set(tokenHash, session);
     return session;
@@ -330,32 +297,6 @@ export class MemoryLabStore implements ILabStore {
     return updated;
   }
 
-  async listSessionsByUser(userId: string): Promise<SessionRecord[]> {
-    const nowMs = Date.now();
-    const active: SessionRecord[] = [];
-    for (const [hash, raw] of this.sessionsByHash.entries()) {
-      const session = normalizeSessionRecord(raw);
-      if (isSessionExpired(session, nowMs)) {
-        this.sessionsByHash.delete(hash);
-        continue;
-      }
-      if (session.userId === userId) {
-        active.push(session);
-      }
-    }
-    return active.sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt));
-  }
-
-  async deleteSessionById(userId: string, sessionId: string): Promise<boolean> {
-    for (const [hash, session] of this.sessionsByHash.entries()) {
-      if (session.userId === userId && session.id === sessionId) {
-        this.sessionsByHash.delete(hash);
-        return true;
-      }
-    }
-    return false;
-  }
-
   async deleteSessionByTokenHash(tokenHash: string): Promise<void> {
     this.sessionsByHash.delete(tokenHash);
   }
@@ -374,29 +315,6 @@ export class MemoryLabStore implements ILabStore {
         this.sessionsByHash.delete(hash);
       }
     }
-  }
-
-  async appendAuditLog(
-    entry: Omit<AuthAuditLogRecord, 'id' | 'timestamp'>
-  ): Promise<AuthAuditLogRecord> {
-    const record: AuthAuditLogRecord = {
-      ...entry,
-      id: crypto.randomUUID(),
-      timestamp: new Date().toISOString(),
-    };
-    const key = record.userId ?? '__anonymous__';
-    const list = this.auditLogsByUser.get(key) ?? [];
-    list.unshift(record);
-    if (list.length > MAX_AUDIT_LOGS_PER_USER) {
-      list.length = MAX_AUDIT_LOGS_PER_USER;
-    }
-    this.auditLogsByUser.set(key, list);
-    return record;
-  }
-
-  async listAuditLogsByUser(userId: string, limit = 30): Promise<AuthAuditLogRecord[]> {
-    const list = this.auditLogsByUser.get(userId) ?? [];
-    return list.slice(0, Math.max(1, Math.min(limit, 100)));
   }
 
   async listLabRunsByUser(userId: string): Promise<LabRunRecord[]> {
@@ -481,7 +399,6 @@ export class MongoLabStore implements ILabStore {
   readonly storageMode: StorageMode = 'mongodb';
   private users: Collection<UserRecord>;
   private sessions: Collection<SessionRecord>;
-  private auditLogs: Collection<AuthAuditLogRecord>;
   private rateLimits: Collection<RateLimitBucketRecord>;
   private labRuns: Collection<LabRunRecord>;
   private savedRigs: Collection<SavedRigRecord>;
@@ -489,7 +406,6 @@ export class MongoLabStore implements ILabStore {
   constructor(db: Db) {
     this.users = db.collection<UserRecord>('users');
     this.sessions = db.collection<SessionRecord>('sessions');
-    this.auditLogs = db.collection<AuthAuditLogRecord>('auth_audit_logs');
     this.rateLimits = db.collection<RateLimitBucketRecord>('rate_limits');
     this.labRuns = db.collection<LabRunRecord>('lab_runs');
     this.savedRigs = db.collection<SavedRigRecord>('saved_rigs');
@@ -502,7 +418,6 @@ export class MongoLabStore implements ILabStore {
       this.sessions.createIndex({ tokenHash: 1 }, { unique: true }),
       this.sessions.createIndex({ userId: 1 }),
       this.sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
-      this.auditLogs.createIndex({ userId: 1, timestamp: -1 }),
       this.rateLimits.createIndex({ key: 1 }, { unique: true }),
       this.rateLimits.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       this.labRuns.createIndex({ userId: 1, createdAt: -1 }),
@@ -529,14 +444,13 @@ export class MongoLabStore implements ILabStore {
     name: string;
     email: string;
     passwordHash: string;
-    role?: UserRole;
   }): Promise<UserRecord> {
     const user: UserRecord = {
       id: crypto.randomUUID(),
       name: input.name,
       email: input.email.toLowerCase(),
       passwordHash: input.passwordHash,
-      role: input.role ?? 'student',
+      role: 'user',
       createdAt: new Date().toISOString(),
       emailVerifiedAt: null,
       failedLoginAttempts: 0,
@@ -562,15 +476,6 @@ export class MongoLabStore implements ILabStore {
       { $set: { passwordHash: newPasswordHash } }
     );
     return result.matchedCount === 1;
-  }
-
-  async updateUserRole(userId: string, role: UserRole): Promise<UserRecord | null> {
-    const result = await this.users.findOneAndUpdate(
-      { id: userId },
-      { $set: { role } },
-      { returnDocument: 'after', projection: { _id: 0 } }
-    );
-    return result ? normalizeUserRecord(result) : null;
   }
 
   async recordFailedLogin(
@@ -611,11 +516,7 @@ export class MongoLabStore implements ILabStore {
     return true;
   }
 
-  async createSession(
-    userId: string,
-    tokenHash: string,
-    meta?: SessionMetadata
-  ): Promise<SessionRecord> {
+  async createSession(userId: string, tokenHash: string): Promise<SessionRecord> {
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
     const idleExpiresAt = new Date(nowMs + SESSION_IDLE_TTL_MS);
@@ -630,8 +531,6 @@ export class MongoLabStore implements ILabStore {
       idleExpiresAt,
       absoluteExpiresAt,
       expiresAt: idleExpiresAt,
-      userAgent: meta?.userAgent || 'Unknown client',
-      ipPrefix: meta?.ipPrefix || 'local',
     };
     await this.sessions.insertOne({ ...session });
     return session;
@@ -687,29 +586,6 @@ export class MongoLabStore implements ILabStore {
     return result ? normalizeSessionRecord(result) : null;
   }
 
-  async listSessionsByUser(userId: string): Promise<SessionRecord[]> {
-    const rawList = await this.sessions
-      .find({ userId }, { projection: { _id: 0 } })
-      .sort({ lastActiveAt: -1 })
-      .toArray();
-    const nowMs = Date.now();
-    const active: SessionRecord[] = [];
-    for (const raw of rawList) {
-      const session = normalizeSessionRecord(raw);
-      if (isSessionExpired(session, nowMs)) {
-        await this.sessions.deleteOne({ tokenHash: session.tokenHash });
-      } else {
-        active.push(session);
-      }
-    }
-    return active;
-  }
-
-  async deleteSessionById(userId: string, sessionId: string): Promise<boolean> {
-    const result = await this.sessions.deleteOne({ userId, id: sessionId });
-    return result.deletedCount === 1;
-  }
-
   async deleteSessionByTokenHash(tokenHash: string): Promise<void> {
     await this.sessions.deleteOne({ tokenHash });
   }
@@ -724,26 +600,6 @@ export class MongoLabStore implements ILabStore {
 
   async deleteAllSessionsForUser(userId: string): Promise<void> {
     await this.sessions.deleteMany({ userId });
-  }
-
-  async appendAuditLog(
-    entry: Omit<AuthAuditLogRecord, 'id' | 'timestamp'>
-  ): Promise<AuthAuditLogRecord> {
-    const record: AuthAuditLogRecord = {
-      ...entry,
-      id: crypto.randomUUID(),
-      timestamp: new Date().toISOString(),
-    };
-    await this.auditLogs.insertOne({ ...record });
-    return record;
-  }
-
-  async listAuditLogsByUser(userId: string, limit = 30): Promise<AuthAuditLogRecord[]> {
-    return this.auditLogs
-      .find({ userId }, { projection: { _id: 0 } })
-      .sort({ timestamp: -1 })
-      .limit(Math.max(1, Math.min(limit, 100)))
-      .toArray();
   }
 
   async incrementRateLimit(

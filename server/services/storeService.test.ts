@@ -58,7 +58,7 @@ describe('authModels & MemoryLabStore', () => {
     assert.equal(new Date(lock2).getTime() - now, 30 * 60 * 1000);
   });
 
-  it('stores users, manages hashed session tokens, and enforces run ownership', async () => {
+  it('stores users with single role "user", manages hashed session tokens, and enforces run ownership', async () => {
     const store = new MemoryLabStore();
     assert.equal(store.storageMode, 'memory');
 
@@ -73,23 +73,19 @@ describe('authModels & MemoryLabStore', () => {
       passwordHash: await hashPassword('SecretPass456'),
     });
 
-    assert.equal(alice.role, 'student');
+    assert.equal(alice.role, 'user');
     assert.equal(alice.emailVerifiedAt, null);
     assert.equal(alice.failedLoginAttempts, 0);
     assert.equal(alice.lockedUntil, null);
 
     const foundAlice = await store.findUserByEmail('alice@example.com');
     assert.equal(foundAlice?.id, alice.id);
+    assert.equal(foundAlice?.role, 'user');
 
     const rawToken = generateSessionToken();
     const tokenHash = hashSessionToken(rawToken);
-    const session = await store.createSession(alice.id, tokenHash, {
-      userAgent: 'TestAgent/1.0',
-      ipPrefix: '10.0.0.0/24',
-    });
+    const session = await store.createSession(alice.id, tokenHash);
     assert.equal(session.userId, alice.id);
-    assert.equal(session.userAgent, 'TestAgent/1.0');
-    assert.equal(session.ipPrefix, '10.0.0.0/24');
 
     const loadedSession = await store.findSessionByTokenHash(tokenHash);
     assert.equal(loadedSession?.id, session.id);
@@ -131,17 +127,12 @@ describe('authModels & MemoryLabStore', () => {
     assert.equal(await store.findSessionByTokenHash(tokenHash), null);
   });
 
-  it('supports enriched session rotation, IDOR-checked revocation, lockout, audit logs, and cascading delete', async () => {
+  it('supports session rotation, lockout tracking, and cascading user deletion', async () => {
     const store = new MemoryLabStore();
     const alice = await store.createUser({
       name: 'Alice Security',
       email: 'alice.sec@example.com',
       passwordHash: await hashPassword('SecretPass123!'),
-    });
-    const bob = await store.createUser({
-      name: 'Bob Security',
-      email: 'bob.sec@example.com',
-      passwordHash: await hashPassword('SecretPass456!'),
     });
 
     // Failed login tracking & clear
@@ -157,44 +148,16 @@ describe('authModels & MemoryLabStore', () => {
     assert.equal((await store.findUserById(alice.id))?.failedLoginAttempts, 0);
     assert.equal((await store.findUserById(alice.id))?.lockedUntil, null);
 
-    // Session touch, rotation, list, IDOR delete
+    // Session touch & rotation
     const h1 = hashSessionToken(generateSessionToken());
     const h1Rotated = hashSessionToken(generateSessionToken());
-    const h2 = hashSessionToken(generateSessionToken());
-    const s1 = await store.createSession(alice.id, h1, { userAgent: 'UA1', ipPrefix: '1.2.3.0/24' });
-    await store.createSession(alice.id, h2, { userAgent: 'UA2', ipPrefix: '1.2.4.0/24' });
-
-    const touched = await store.touchSession(h1);
-    assert.ok(touched);
-    const rotated = await store.rotateSessionToken(h1, h1Rotated);
-    assert.ok(rotated);
+    await store.createSession(alice.id, h1);
+    assert.ok(await store.touchSession(h1));
+    assert.ok(await store.rotateSessionToken(h1, h1Rotated));
     assert.equal(await store.findSessionByTokenHash(h1), null);
     assert.ok(await store.findSessionByTokenHash(h1Rotated));
 
-    const aliceSessions = await store.listSessionsByUser(alice.id);
-    assert.equal(aliceSessions.length, 2);
-
-    // Bob cannot delete Alice's session
-    assert.equal(await store.deleteSessionById(bob.id, s1.id), false);
-    assert.equal(await store.deleteSessionById(alice.id, s1.id), true);
-    assert.equal((await store.listSessionsByUser(alice.id)).length, 1);
-
-    await store.deleteAllSessionsForUser(alice.id);
-    assert.equal((await store.listSessionsByUser(alice.id)).length, 0);
-
-    // Audit logs
-    await store.appendAuditLog({
-      userId: alice.id,
-      email: alice.email,
-      event: 'login_success',
-      ipPrefix: 'local',
-      userAgent: 'TestAgent',
-    });
-    const logs = await store.listAuditLogsByUser(alice.id);
-    assert.equal(logs.length, 1);
-    assert.equal(logs[0].event, 'login_success');
-
-    // Cascade delete user + runs + rigs + sessions
+    // Cascade delete user + sessions + runs + rigs
     await store.createLabRun(alice.id, {
       experiment: 'titration',
       title: 'Run to delete',
@@ -208,10 +171,9 @@ describe('authModels & MemoryLabStore', () => {
       mode: 'build_rig',
       stagedIds: ['retort_stand'],
     });
-    await store.createSession(alice.id, hashSessionToken(generateSessionToken()));
     assert.equal(await store.deleteUserCascade(alice.id), true);
     assert.equal(await store.findUserById(alice.id), null);
-    assert.equal((await store.listSessionsByUser(alice.id)).length, 0);
+    assert.equal(await store.findSessionByTokenHash(h1Rotated), null);
     assert.equal((await store.listLabRunsByUser(alice.id)).length, 0);
     assert.equal((await store.listSavedRigsByUser(alice.id)).length, 0);
   });

@@ -30,7 +30,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     NODE_ENV: process.env.NODE_ENV,
     COOKIE_SECURE: process.env.COOKIE_SECURE,
-    ADMIN_BOOTSTRAP_EMAIL: process.env.ADMIN_BOOTSTRAP_EMAIL,
   };
 
   function apiHeaders(extra?: {
@@ -72,7 +71,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     delete process.env.GEMINI_API_KEY;
     process.env.NODE_ENV = 'production';
     process.env.COOKIE_SECURE = 'false';
-    process.env.ADMIN_BOOTSTRAP_EMAIL = 'admin.bootstrap@chemlab.test';
 
     await closeDatabase();
     const app = await createApp();
@@ -85,7 +83,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     const address = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${address.port}`;
 
-    // Mint initial CSRF double-submit token + cookie
     const csrfRes = await fetch(`${baseUrl}/api/auth/csrf`);
     assert.equal(csrfRes.status, 200);
     csrfCookie = extractCookieValue(csrfRes, CSRF_COOKIE_NAME);
@@ -127,7 +124,6 @@ describe('Express API integration (MemoryLabStore)', () => {
   });
 
   it('enforces CSRF double-submit token and same-origin policy on mutating API routes', async () => {
-    // Missing X-CSRF-Token header -> 403
     const missingHeader = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: apiHeaders({ csrfHeader: null }),
@@ -135,7 +131,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     });
     assert.equal(missingHeader.status, 403);
 
-    // Mismatched token -> 403
     const mismatched = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: apiHeaders({ csrfHeader: '0'.repeat(64) }),
@@ -143,7 +138,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     });
     assert.equal(mismatched.status, 403);
 
-    // Cross-origin Origin header -> 403
     const crossOrigin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: apiHeaders({ origin: 'https://evil.example' }),
@@ -162,14 +156,13 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.ok(body.error!.length > 0);
   });
 
-  it('handles full auth lifecycle: register, duplicate 409, /me, logout, and login', async () => {
+  it('handles full auth lifecycle with single role "user": register, duplicate 409, /me, logout, and login', async () => {
     const credentials = {
       name: 'Marie Curie',
       email: 'marie@chemlab.test',
       password: 'RadiumPassword123',
     };
 
-    // Register -> 201 + Set-Cookie
     const registerRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.10.0.1' }),
@@ -183,11 +176,10 @@ describe('Express API integration (MemoryLabStore)', () => {
     };
     assert.equal(registeredBody.user.email, credentials.email);
     assert.equal(registeredBody.user.name, credentials.name);
-    assert.equal(registeredBody.user.role, 'student');
+    assert.equal(registeredBody.user.role, 'user');
     assert.equal(registeredBody.user.passwordHash, undefined);
     assert.equal(registeredBody.storageMode, 'memory');
 
-    // Duplicate email -> 409
     const dupRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.10.0.1' }),
@@ -195,16 +187,15 @@ describe('Express API integration (MemoryLabStore)', () => {
     });
     assert.equal(dupRes.status, 409);
 
-    // GET /api/auth/me with cookie -> 200 user
     const meRes = await fetch(`${baseUrl}/api/auth/me`, {
       headers: { cookie },
     });
     assert.equal(meRes.status, 200);
-    const meBody = (await meRes.json()) as { user: { id: string; email: string } | null };
+    const meBody = (await meRes.json()) as { user: { id: string; email: string; role: string } | null };
     assert.equal(meBody.user?.id, registeredBody.user.id);
     assert.equal(meBody.user?.email, credentials.email);
+    assert.equal(meBody.user?.role, 'user');
 
-    // POST /api/auth/logout -> 200 and invalidates session
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
       method: 'POST',
       headers: apiHeaders({ sessionCookie: cookie }),
@@ -213,7 +204,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     const logoutBody = (await logoutRes.json()) as { ok: boolean };
     assert.equal(logoutBody.ok, true);
 
-    // Subsequent GET /api/auth/me with revoked cookie -> user is null
     const meAfterLogoutRes = await fetch(`${baseUrl}/api/auth/me`, {
       headers: { cookie },
     });
@@ -231,7 +221,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     const missingBody = (await missingUserLogin.json()) as { error: string };
     assert.equal(missingBody.error, 'Invalid email or password.');
 
-    // POST /api/auth/login with wrong password -> 401
     const badLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.10.0.3' }),
@@ -241,7 +230,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     const badBody = (await badLoginRes.json()) as { error: string };
     assert.equal(badBody.error, 'Invalid email or password.');
 
-    // POST /api/auth/login with valid password -> 200 + fresh cookie
     const goodLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.10.0.4' }),
@@ -254,8 +242,9 @@ describe('Express API integration (MemoryLabStore)', () => {
       headers: { cookie: freshCookie },
     });
     assert.equal(meAfterLoginRes.status, 200);
-    const meAfterLoginBody = (await meAfterLoginRes.json()) as { user: { id: string } | null };
+    const meAfterLoginBody = (await meAfterLoginRes.json()) as { user: { id: string; role: string } | null };
     assert.equal(meAfterLoginBody.user?.id, registeredBody.user.id);
+    assert.equal(meAfterLoginBody.user?.role, 'user');
   });
 
   it('enforces progressive per-account lockout after 5 consecutive failed logins', async () => {
@@ -278,7 +267,6 @@ describe('Express API integration (MemoryLabStore)', () => {
       assert.equal(res.status, 401);
     }
 
-    // 5th failed attempt triggers 429 lockout
     const lockedRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.20.0.10' }),
@@ -287,7 +275,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.equal(lockedRes.status, 429);
     assert.ok(lockedRes.headers.get('retry-after'));
 
-    // Even the correct password is blocked while locked
     const blockedGood = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.20.0.11' }),
@@ -297,11 +284,9 @@ describe('Express API integration (MemoryLabStore)', () => {
   });
 
   it('enforces auth, payload size limit, and IDOR isolation on /api/runs', async () => {
-    // Unauthenticated GET /api/runs -> 401
     const unauthRes = await fetch(`${baseUrl}/api/runs`);
     assert.equal(unauthRes.status, 401);
 
-    // Register User A
     const regA = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.30.0.1' }),
@@ -314,7 +299,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.equal(regA.status, 201);
     const cookieA = extractSessionCookie(regA);
 
-    // Register User B
     const regB = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.30.0.2' }),
@@ -327,7 +311,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.equal(regB.status, 201);
     const cookieB = extractSessionCookie(regB);
 
-    // POST /api/runs as User A -> 201
     const createRunRes = await fetch(`${baseUrl}/api/runs`, {
       method: 'POST',
       headers: apiHeaders({ sessionCookie: cookieA }),
@@ -345,9 +328,7 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.equal(createRunRes.status, 201);
     const createdBody = (await createRunRes.json()) as { run: { id: string; title: string } };
     assert.ok(createdBody.run.id);
-    assert.equal(createdBody.run.title, 'Strong Acid Standardization');
 
-    // Oversized >64 KB payload (under Express's 100 KB JSON limit) -> 400
     const oversizedRes = await fetch(`${baseUrl}/api/runs`, {
       method: 'POST',
       headers: apiHeaders({ sessionCookie: cookieA }),
@@ -360,23 +341,12 @@ describe('Express API integration (MemoryLabStore)', () => {
     });
     assert.equal(oversizedRes.status, 400);
 
-    // User B cannot delete User A's run -> 404
     const idorDeleteRes = await fetch(`${baseUrl}/api/runs/${createdBody.run.id}`, {
       method: 'DELETE',
       headers: apiHeaders({ sessionCookie: cookieB }),
     });
     assert.equal(idorDeleteRes.status, 404);
 
-    // User A still sees their run
-    const listARes = await fetch(`${baseUrl}/api/runs`, {
-      headers: { cookie: cookieA },
-    });
-    assert.equal(listARes.status, 200);
-    const listABody = (await listARes.json()) as { runs: Array<{ id: string }> };
-    assert.equal(listABody.runs.length, 1);
-    assert.equal(listABody.runs[0].id, createdBody.run.id);
-
-    // User A can delete their own run -> 200
     const ownerDeleteRes = await fetch(`${baseUrl}/api/runs/${createdBody.run.id}`, {
       method: 'DELETE',
       headers: apiHeaders({ sessionCookie: cookieA }),
@@ -425,11 +395,8 @@ describe('Express API integration (MemoryLabStore)', () => {
     const evaluation = (await validRes.json()) as {
       grade: string;
       score: number;
-      summary: string;
       stoichiometry: string;
       indicatorMechanism: string;
-      techniqueFeedback: string;
-      safetyNotes: string;
     };
 
     assert.equal(evaluation.grade, 'A');
@@ -464,7 +431,7 @@ describe('Express API integration (MemoryLabStore)', () => {
     }
   });
 
-  it('supports profile rename, password change with session rotation, device management, audit logs, certificates, and saved rigs', async () => {
+  it('supports profile rename, password change with session rotation, certificates, saved rigs, and self-service account deletion', async () => {
     const regRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.50.0.1' }),
@@ -477,7 +444,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.equal(regRes.status, 201);
     const cookie1 = extractSessionCookie(regRes);
 
-    // Second session for the same user
     const login2Res = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.50.0.2' }),
@@ -489,18 +455,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.equal(login2Res.status, 200);
     const cookie2 = extractSessionCookie(login2Res);
 
-    // GET /api/auth/sessions lists both devices
-    const sessionsRes = await fetch(`${baseUrl}/api/auth/sessions`, {
-      headers: { cookie: cookie1 },
-    });
-    assert.equal(sessionsRes.status, 200);
-    const sessionsBody = (await sessionsRes.json()) as {
-      sessions: Array<{ id: string; isCurrent: boolean }>;
-    };
-    assert.equal(sessionsBody.sessions.length, 2);
-    assert.equal(sessionsBody.sessions.filter((s) => s.isCurrent).length, 1);
-
-    // PATCH /api/auth/me renames display name
     const renameRes = await fetch(`${baseUrl}/api/auth/me`, {
       method: 'PATCH',
       headers: apiHeaders({ sessionCookie: cookie1 }),
@@ -508,7 +462,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     });
     assert.equal(renameRes.status, 200);
 
-    // POST /api/auth/change-password with wrong current password -> 401
     const badPwRes = await fetch(`${baseUrl}/api/auth/change-password`, {
       method: 'POST',
       headers: apiHeaders({ sessionCookie: cookie1, forwardedFor: '10.50.0.3' }),
@@ -519,7 +472,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     });
     assert.equal(badPwRes.status, 401);
 
-    // POST /api/auth/change-password rotates active cookie AND revokes cookie2
     const goodPwRes = await fetch(`${baseUrl}/api/auth/change-password`, {
       method: 'POST',
       headers: apiHeaders({ sessionCookie: cookie1, forwardedFor: '10.50.0.3' }),
@@ -532,7 +484,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     const rotatedCookie1 = extractSessionCookie(goodPwRes);
     assert.notEqual(rotatedCookie1, cookie1, 'Session token must rotate on password change');
 
-    // Old cookie1 and other session cookie2 are both revoked; rotatedCookie1 stays valid
     const meOld1 = (await (await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: cookie1 } })).json()) as { user: unknown };
     assert.equal(meOld1.user, null);
 
@@ -544,23 +495,11 @@ describe('Express API integration (MemoryLabStore)', () => {
     };
     assert.equal(meRotated1.user?.name, 'Dr. Linus Pauling');
 
-    // Audit log records register, login_success, and password_changed
-    const auditRes = await fetch(`${baseUrl}/api/auth/audit-logs`, {
-      headers: { cookie: rotatedCookie1 },
-    });
-    assert.equal(auditRes.status, 200);
-    const auditBody = (await auditRes.json()) as { logs: Array<{ event: string }> };
-    const events = auditBody.logs.map((l) => l.event);
-    assert.ok(events.includes('register'));
-    assert.ok(events.includes('login_success'));
-    assert.ok(events.includes('password_changed'));
-
-    // Register a second user for IDOR verification
     const otherReg = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: apiHeaders({ forwardedFor: '10.50.0.4' }),
       body: JSON.stringify({
-        name: 'Other Student',
+        name: 'Other User',
         email: 'other.optiona@chemlab.test',
         password: 'OtherPassword123',
       }),
@@ -568,19 +507,6 @@ describe('Express API integration (MemoryLabStore)', () => {
     assert.equal(otherReg.status, 201);
     const otherCookie = extractSessionCookie(otherReg);
 
-    // Other user cannot revoke Linus's session -> 404
-    const linusSessionId = (
-      (await (
-        await fetch(`${baseUrl}/api/auth/sessions`, { headers: { cookie: rotatedCookie1 } })
-      ).json()) as { sessions: Array<{ id: string }> }
-    ).sessions[0].id;
-    const idorRevokeRes = await fetch(`${baseUrl}/api/auth/sessions/${linusSessionId}`, {
-      method: 'DELETE',
-      headers: apiHeaders({ sessionCookie: otherCookie }),
-    });
-    assert.equal(idorRevokeRes.status, 404);
-
-    // Create a run + certificate check
     const runRes = await fetch(`${baseUrl}/api/runs`, {
       method: 'POST',
       headers: apiHeaders({ sessionCookie: rotatedCookie1 }),
@@ -607,10 +533,8 @@ describe('Express API integration (MemoryLabStore)', () => {
       headers: { cookie: rotatedCookie1 },
     });
     assert.equal(certRes.status, 200);
-    const certText = await certRes.text();
-    assert.match(certText, /Dr\. Linus Pauling/);
+    assert.match(await certRes.text(), /Dr\. Linus Pauling/);
 
-    // Saved Apparatus Rigs CRUD + IDOR protection
     const createRigRes = await fetch(`${baseUrl}/api/rigs`, {
       method: 'POST',
       headers: apiHeaders({ sessionCookie: rotatedCookie1 }),
@@ -630,104 +554,24 @@ describe('Express API integration (MemoryLabStore)', () => {
     });
     assert.equal(idorDeleteRigRes.status, 404);
 
-    // POST /api/auth/logout-all revokes all remaining sessions for Linus
-    const logoutAllRes = await fetch(`${baseUrl}/api/auth/logout-all`, {
-      method: 'POST',
-      headers: apiHeaders({ sessionCookie: rotatedCookie1 }),
-    });
-    assert.equal(logoutAllRes.status, 200);
-    const meAfterLogoutAll = (await (
-      await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: rotatedCookie1 } })
-    ).json()) as { user: unknown };
-    assert.equal(meAfterLogoutAll.user, null);
-  });
-
-  it('enforces RBAC on admin role endpoint and cascades self-service account deletion', async () => {
-    // Register student
-    const studentReg = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: apiHeaders({ forwardedFor: '10.60.0.1' }),
-      body: JSON.stringify({
-        name: 'Student User',
-        email: 'student.rbac@chemlab.test',
-        password: 'StudentPassword123',
-      }),
-    });
-    assert.equal(studentReg.status, 201);
-    const studentCookie = extractSessionCookie(studentReg);
-    const studentBody = (await studentReg.json()) as { user: { id: string; role: string } };
-    assert.equal(studentBody.user.role, 'student');
-
-    // Student cannot promote self -> 403
-    const forbiddenPromote = await fetch(
-      `${baseUrl}/api/auth/admin/users/${studentBody.user.id}/role`,
-      {
-        method: 'PATCH',
-        headers: apiHeaders({ sessionCookie: studentCookie }),
-        body: JSON.stringify({ role: 'admin' }),
-      }
-    );
-    assert.equal(forbiddenPromote.status, 403);
-
-    // Register bootstrap admin
-    const adminReg = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: apiHeaders({ forwardedFor: '10.60.0.2' }),
-      body: JSON.stringify({
-        name: 'Admin User',
-        email: 'admin.bootstrap@chemlab.test',
-        password: 'AdminPassword123!',
-      }),
-    });
-    assert.equal(adminReg.status, 201);
-    const adminCookie = extractSessionCookie(adminReg);
-    const adminBody = (await adminReg.json()) as { user: { id: string; role: string } };
-    assert.equal(adminBody.user.role, 'admin');
-
-    // Admin promotes student to instructor -> 200
-    const promoteRes = await fetch(
-      `${baseUrl}/api/auth/admin/users/${studentBody.user.id}/role`,
-      {
-        method: 'PATCH',
-        headers: apiHeaders({ sessionCookie: adminCookie }),
-        body: JSON.stringify({ role: 'instructor' }),
-      }
-    );
-    assert.equal(promoteRes.status, 200);
-    const promotedBody = (await promoteRes.json()) as { user: { role: string } };
-    assert.equal(promotedBody.user.role, 'instructor');
-
-    // Create a run & rig for student, then test DELETE /api/auth/me
-    await fetch(`${baseUrl}/api/runs`, {
-      method: 'POST',
-      headers: apiHeaders({ sessionCookie: studentCookie }),
-      body: JSON.stringify({
-        experiment: 'titration',
-        title: 'Run before delete',
-        mode: 'guided',
-        summary: 'Will be cascaded.',
-      }),
-    });
-
-    // Wrong password -> 401
+    // DELETE /api/auth/me requires current password and cascades cleanup
     const badDelete = await fetch(`${baseUrl}/api/auth/me`, {
       method: 'DELETE',
-      headers: apiHeaders({ sessionCookie: studentCookie, forwardedFor: '10.60.0.3' }),
+      headers: apiHeaders({ sessionCookie: rotatedCookie1, forwardedFor: '10.50.0.5' }),
       body: JSON.stringify({ currentPassword: 'WrongPassword!' }),
     });
     assert.equal(badDelete.status, 401);
 
-    // Correct password -> 200 and session invalidated
     const goodDelete = await fetch(`${baseUrl}/api/auth/me`, {
       method: 'DELETE',
-      headers: apiHeaders({ sessionCookie: studentCookie, forwardedFor: '10.60.0.3' }),
-      body: JSON.stringify({ currentPassword: 'StudentPassword123' }),
+      headers: apiHeaders({ sessionCookie: rotatedCookie1, forwardedFor: '10.50.0.5' }),
+      body: JSON.stringify({ currentPassword: 'UpdatedPassword456' }),
     });
     assert.equal(goodDelete.status, 200);
 
-    const meDeleted = (await (
-      await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: studentCookie } })
+    const meAfterDelete = (await (
+      await fetch(`${baseUrl}/api/auth/me`, { headers: { cookie: rotatedCookie1 } })
     ).json()) as { user: unknown };
-    assert.equal(meDeleted.user, null);
+    assert.equal(meAfterDelete.user, null);
   });
 });

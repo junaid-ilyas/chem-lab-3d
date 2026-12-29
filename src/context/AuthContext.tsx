@@ -11,7 +11,6 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  logoutAll: () => Promise<void>;
   updateProfile: (name: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   deleteAccount: (currentPassword: string) => Promise<void>;
@@ -95,17 +94,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const logoutAll = useCallback(async () => {
-    await apiClient.logoutAll();
-    setUser(null);
-    setIsGuest(false);
-    try {
-      window.sessionStorage.removeItem(GUEST_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
-  }, []);
-
   const updateProfile = useCallback(async (name: string) => {
     const res = await apiClient.updateProfile(name);
     setUser(res.user);
@@ -146,7 +134,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         register,
         logout,
-        logoutAll,
         updateProfile,
         changePassword,
         deleteAccount,

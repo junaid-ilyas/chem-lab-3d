@@ -5,7 +5,6 @@ import {
   SESSION_ROTATION_INTERVAL_MS,
   SESSION_TTL_MS,
   UserPublic,
-  UserRole,
   generateSessionToken,
   hashSessionToken,
   toPublicUser,
@@ -17,7 +16,6 @@ const TOUCH_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 export interface AuthenticatedRequest extends Request {
   authUser?: UserPublic;
   sessionTokenHash?: string;
-  sessionId?: string;
 }
 
 export function isSecureCookie(): boolean {
@@ -95,7 +93,6 @@ export async function attachAuth(
 
     req.authUser = toPublicUser(user);
     req.sessionTokenHash = tokenHash;
-    req.sessionId = session.id;
 
     const nowMs = Date.now();
     const rotatedMs = new Date(session.rotatedAt).getTime();
@@ -130,44 +127,6 @@ export function requireAuth(
   if (!req.authUser) {
     res.status(401).json({
       error: 'Authentication required. Sign in or create an account to save and manage lab runs.',
-    });
-    return;
-  }
-  next();
-}
-
-export function requireRole(...roles: UserRole[]) {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
-    if (!req.authUser) {
-      res.status(401).json({
-        error: 'Authentication required.',
-      });
-      return;
-    }
-    if (!roles.includes(req.authUser.role)) {
-      res.status(403).json({
-        error: 'Insufficient permissions for this resource.',
-      });
-      return;
-    }
-    next();
-  };
-}
-
-export function requireVerifiedEmail(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-): void {
-  if (!req.authUser) {
-    res.status(401).json({
-      error: 'Authentication required.',
-    });
-    return;
-  }
-  if (!req.authUser.emailVerifiedAt) {
-    res.status(403).json({
-      error: 'Verified email address required for this action.',
     });
     return;
   }

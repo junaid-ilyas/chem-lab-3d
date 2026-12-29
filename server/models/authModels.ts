@@ -1,8 +1,7 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 
-export const UserRoleSchema = z.enum(['student', 'instructor', 'admin']);
-export type UserRole = z.infer<typeof UserRoleSchema>;
+export type UserRole = 'user';
 
 export interface AuthProviderLink {
   provider: 'google';
@@ -100,16 +99,11 @@ export const DeleteAccountSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required').max(128),
 });
 
-export const UpdateUserRoleSchema = z.object({
-  role: UserRoleSchema,
-});
-
 export type RegisterInput = z.infer<typeof RegisterSchema>;
 export type LoginInput = z.infer<typeof LoginSchema>;
 export type UpdateProfileInput = z.infer<typeof UpdateProfileSchema>;
 export type ChangePasswordInput = z.infer<typeof ChangePasswordSchema>;
 export type DeleteAccountInput = z.infer<typeof DeleteAccountSchema>;
-export type UpdateUserRoleInput = z.infer<typeof UpdateUserRoleSchema>;
 
 export interface UserPublic {
   id: string;
@@ -127,11 +121,6 @@ export interface UserRecord extends UserPublic {
   authProviders?: AuthProviderLink[];
 }
 
-export interface SessionMetadata {
-  userAgent: string;
-  ipPrefix: string;
-}
-
 export interface SessionRecord {
   id: string;
   userId: string;
@@ -143,41 +132,6 @@ export interface SessionRecord {
   absoluteExpiresAt: Date;
   /** Minimum of idleExpiresAt and absoluteExpiresAt; indexed for MongoDB TTL auto-expiry. */
   expiresAt: Date;
-  userAgent: string;
-  ipPrefix: string;
-}
-
-export interface SessionPublic {
-  id: string;
-  createdAt: string;
-  lastActiveAt: string;
-  userAgent: string;
-  ipPrefix: string;
-  isCurrent: boolean;
-}
-
-export type AuthAuditEventType =
-  | 'register'
-  | 'login_success'
-  | 'login_failed'
-  | 'account_locked'
-  | 'password_changed'
-  | 'password_reset'
-  | 'session_revoked'
-  | 'logout_all'
-  | 'email_verified'
-  | 'role_updated'
-  | 'account_deleted';
-
-export interface AuthAuditLogRecord {
-  id: string;
-  userId: string | null;
-  email?: string;
-  event: AuthAuditEventType;
-  timestamp: string;
-  ipPrefix: string;
-  userAgent: string;
-  detail?: string;
 }
 
 export const SESSION_IDLE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days sliding window
@@ -306,61 +260,13 @@ export function hashSessionToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-function truncateIpPrefix(rawIp: string | undefined): string {
-  if (!rawIp) return 'local';
-  const cleaned = rawIp.trim().replace(/^::ffff:/i, '');
-  if (!cleaned || cleaned === '::1' || cleaned === '127.0.0.1') {
-    return 'local';
-  }
-  // IPv4 -> /24 prefix
-  const v4 = cleaned.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/);
-  if (v4) {
-    return `${v4[1]}.${v4[2]}.${v4[3]}.0/24`;
-  }
-  // IPv6 -> first 3 hextets /48 prefix
-  if (cleaned.includes(':')) {
-    const groups = cleaned.split(':').filter((g) => g.length > 0);
-    if (groups.length >= 3) {
-      return `${groups.slice(0, 3).join(':')}::/48`;
-    }
-    return 'ipv6';
-  }
-  return cleaned.slice(0, 24);
-}
-
-export function extractSessionMetadata(req: {
-  headers?: Record<string, string | string[] | undefined>;
-  ip?: string;
-  socket?: { remoteAddress?: string };
-}): SessionMetadata {
-  const rawUa = req.headers?.['user-agent'];
-  const uaString = Array.isArray(rawUa) ? rawUa[0] ?? '' : rawUa ?? '';
-  const userAgent = uaString.trim().slice(0, 180) || 'Unknown client';
-  const rawIp = req.ip || req.socket?.remoteAddress;
-  return {
-    userAgent,
-    ipPrefix: truncateIpPrefix(rawIp),
-  };
-}
-
 export function toPublicUser(user: UserRecord): UserPublic {
   return {
     id: user.id,
     name: user.name,
     email: user.email,
-    role: user.role ?? 'student',
+    role: 'user',
     createdAt: user.createdAt,
     emailVerifiedAt: user.emailVerifiedAt ?? null,
-  };
-}
-
-export function toPublicSession(session: SessionRecord, currentTokenHash?: string): SessionPublic {
-  return {
-    id: session.id,
-    createdAt: session.createdAt,
-    lastActiveAt: session.lastActiveAt,
-    userAgent: session.userAgent,
-    ipPrefix: session.ipPrefix,
-    isCurrent: Boolean(currentTokenHash && session.tokenHash === currentTokenHash),
   };
 }

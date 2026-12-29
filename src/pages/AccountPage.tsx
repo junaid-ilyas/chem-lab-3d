@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Activity,
   AlertTriangle,
   ArrowRight,
   Bookmark,
@@ -9,7 +8,6 @@ import {
   Database,
   Download,
   KeyRound,
-  Laptop,
   LogOut,
   Pencil,
   ShieldCheck,
@@ -24,47 +22,11 @@ import { EXPERIMENT_CATALOG } from '../constants/experiments';
 import { useAuth } from '../context/AuthContext';
 import {
   apiClient,
-  AuthAuditEventType,
-  AuthAuditLogRecord,
   LabRunRecord,
   SavedRigRecord,
-  SessionPublic,
 } from '../services/apiClient';
 import { exportRunsToCsv } from '../services/runArchiveHelpers';
 import { ExperimentType } from '../types/lab';
-
-function formatDeviceLabel(userAgent: string): string {
-  if (!userAgent || userAgent === 'Unknown client') return 'Browser Session';
-  let browser = 'Browser';
-  if (/Edg\//i.test(userAgent)) browser = 'Edge';
-  else if (/Chrome\//i.test(userAgent)) browser = 'Chrome';
-  else if (/Firefox\//i.test(userAgent)) browser = 'Firefox';
-  else if (/Safari\//i.test(userAgent) && !/Chrome\//i.test(userAgent)) browser = 'Safari';
-  else if (/node|undici/i.test(userAgent)) return 'API Client';
-
-  let os = '';
-  if (/Windows/i.test(userAgent)) os = 'Windows';
-  else if (/Mac OS X|Macintosh/i.test(userAgent)) os = 'macOS';
-  else if (/Android/i.test(userAgent)) os = 'Android';
-  else if (/iPhone|iPad/i.test(userAgent)) os = 'iOS';
-  else if (/Linux/i.test(userAgent)) os = 'Linux';
-
-  return os ? `${browser} on ${os}` : browser;
-}
-
-const AUDIT_EVENT_LABELS: Record<AuthAuditEventType, { label: string; tone: 'ok' | 'warn' | 'err' }> = {
-  register: { label: 'Account registered', tone: 'ok' },
-  login_success: { label: 'Signed in', tone: 'ok' },
-  login_failed: { label: 'Failed sign-in attempt', tone: 'warn' },
-  account_locked: { label: 'Account temporarily locked', tone: 'err' },
-  password_changed: { label: 'Password changed', tone: 'ok' },
-  password_reset: { label: 'Password reset', tone: 'ok' },
-  session_revoked: { label: 'Device session revoked', tone: 'warn' },
-  logout_all: { label: 'Signed out all devices', tone: 'warn' },
-  email_verified: { label: 'Email verified', tone: 'ok' },
-  role_updated: { label: 'Account role updated', tone: 'ok' },
-  account_deleted: { label: 'Account deleted', tone: 'err' },
-};
 
 export const AccountPage: React.FC = () => {
   const {
@@ -72,7 +34,6 @@ export const AccountPage: React.FC = () => {
     storageMode,
     loading,
     logout,
-    logoutAll,
     enterGuestMode,
     updateProfile,
     changePassword,
@@ -82,12 +43,8 @@ export const AccountPage: React.FC = () => {
 
   const [runs, setRuns] = useState<LabRunRecord[]>([]);
   const [rigs, setRigs] = useState<SavedRigRecord[]>([]);
-  const [sessions, setSessions] = useState<SessionPublic[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuthAuditLogRecord[]>([]);
   const [loadingRuns, setLoadingRuns] = useState(false);
   const [deletingRigId, setDeletingRigId] = useState<string | null>(null);
-  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
-  const [logoutAllBusy, setLogoutAllBusy] = useState(false);
 
   // Edit Display Name state
   const [editingName, setEditingName] = useState(false);
@@ -112,8 +69,6 @@ export const AccountPage: React.FC = () => {
     if (!user) {
       setRuns([]);
       setRigs([]);
-      setSessions([]);
-      setAuditLogs([]);
       setNameInput('');
       return;
     }
@@ -123,15 +78,11 @@ export const AccountPage: React.FC = () => {
     Promise.all([
       apiClient.listLabRuns().catch(() => ({ runs: [] as LabRunRecord[] })),
       apiClient.listSavedRigs().catch(() => ({ rigs: [] as SavedRigRecord[] })),
-      apiClient.listSessions().catch(() => ({ sessions: [] as SessionPublic[] })),
-      apiClient.listAuditLogs().catch(() => ({ logs: [] as AuthAuditLogRecord[] })),
     ])
-      .then(([runRes, rigRes, sessionRes, auditRes]) => {
+      .then(([runRes, rigRes]) => {
         if (!cancelled) {
           setRuns(runRes.runs);
           setRigs(rigRes.rigs);
-          setSessions(sessionRes.sessions);
-          setAuditLogs(auditRes.logs);
         }
       })
       .finally(() => {
@@ -155,43 +106,9 @@ export const AccountPage: React.FC = () => {
     return counts;
   }, [runs]);
 
-  const refreshSecurityData = async () => {
-    const [sessionRes, auditRes] = await Promise.all([
-      apiClient.listSessions().catch(() => ({ sessions: [] as SessionPublic[] })),
-      apiClient.listAuditLogs().catch(() => ({ logs: [] as AuthAuditLogRecord[] })),
-    ]);
-    setSessions(sessionRes.sessions);
-    setAuditLogs(auditRes.logs);
-  };
-
   const handleSignOut = async () => {
     await logout();
     navigate('/');
-  };
-
-  const handleSignOutAll = async () => {
-    setLogoutAllBusy(true);
-    try {
-      await logoutAll();
-      navigate('/');
-    } finally {
-      setLogoutAllBusy(false);
-    }
-  };
-
-  const handleRevokeSession = async (session: SessionPublic) => {
-    setRevokingSessionId(session.id);
-    try {
-      await apiClient.revokeSession(session.id);
-      if (session.isCurrent) {
-        await logout();
-        navigate('/');
-        return;
-      }
-      await refreshSecurityData();
-    } finally {
-      setRevokingSessionId(null);
-    }
   };
 
   const handleUpdateName = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -242,7 +159,6 @@ export const AccountPage: React.FC = () => {
         type: 'ok',
         text: 'Password updated. Active session rotated and other sessions signed out.',
       });
-      await refreshSecurityData();
     } catch (err) {
       setPwFeedback({
         type: 'err',
@@ -510,74 +426,6 @@ export const AccountPage: React.FC = () => {
               </div>
             </section>
 
-            {/* Active Sessions / Devices */}
-            <section className="rounded-2xl border border-[#cdc7b5] bg-[#f5f2e9] p-6 sm:p-7 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Laptop className="w-4 h-4 text-[#d94813]" />
-                  <h2 className="text-base font-bold text-[#141416]">
-                    Active Sessions &amp; Devices ({loadingRuns ? '...' : sessions.length})
-                  </h2>
-                </div>
-                {sessions.length > 1 && (
-                  <button
-                    type="button"
-                    disabled={logoutAllBusy}
-                    onClick={() => void handleSignOutAll()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-300 bg-red-50 text-xs font-semibold text-red-900 hover:bg-red-100 disabled:opacity-50 transition-colors"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    {logoutAllBusy ? 'Signing out...' : 'Sign Out All Devices'}
-                  </button>
-                )}
-              </div>
-
-              {sessions.length === 0 ? (
-                <p className="text-xs text-neutral-700 rounded-xl border border-[#cdc7b5] bg-[#eae5d8] p-4">
-                  No active device sessions found.
-                </p>
-              ) : (
-                <div className="divide-y divide-[#cdc7b5] rounded-xl border border-[#cdc7b5] bg-[#eae5d8] overflow-hidden">
-                  {sessions.map((session) => (
-                    <div
-                      key={session.id}
-                      className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-[#141416]">
-                            {formatDeviceLabel(session.userAgent)}
-                          </span>
-                          {session.isCurrent && (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-[11px] font-semibold text-emerald-900">
-                              Current device
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs font-mono text-neutral-600">
-                          IP {session.ipPrefix} &middot; Last active{' '}
-                          {new Date(session.lastActiveAt).toLocaleString()}
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={revokingSessionId === session.id}
-                        onClick={() => void handleRevokeSession(session)}
-                        className="px-3 py-1.5 rounded-lg border border-[#cdc7b5] bg-[#f5f2e9] text-xs font-semibold text-neutral-800 hover:border-red-300 hover:text-red-900 disabled:opacity-50 transition-colors shrink-0"
-                      >
-                        {revokingSessionId === session.id
-                          ? 'Revoking...'
-                          : session.isCurrent
-                            ? 'Sign Out'
-                            : 'Revoke'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
             {/* Change Password */}
             <section className="rounded-2xl border border-[#cdc7b5] bg-[#f5f2e9] p-6 sm:p-7 space-y-4">
               <div className="flex items-center gap-2">
@@ -665,57 +513,6 @@ export const AccountPage: React.FC = () => {
                   {pwBusy ? 'Updating Password...' : 'Update Password'}
                 </button>
               </form>
-            </section>
-
-            {/* Recent Security Activity */}
-            <section className="rounded-2xl border border-[#cdc7b5] bg-[#f5f2e9] p-6 sm:p-7 space-y-4">
-              <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-[#d94813]" />
-                <h2 className="text-base font-bold text-[#141416]">
-                  Recent Security Activity ({loadingRuns ? '...' : auditLogs.length})
-                </h2>
-              </div>
-
-              {auditLogs.length === 0 ? (
-                <p className="text-xs text-neutral-700 rounded-xl border border-[#cdc7b5] bg-[#eae5d8] p-4">
-                  No security events logged yet.
-                </p>
-              ) : (
-                <div className="divide-y divide-[#cdc7b5] rounded-xl border border-[#cdc7b5] bg-[#eae5d8] overflow-hidden max-h-72 overflow-y-auto overscroll-contain">
-                  {auditLogs.slice(0, 15).map((entry) => {
-                    const meta = AUDIT_EVENT_LABELS[entry.event] ?? {
-                      label: entry.event,
-                      tone: 'ok' as const,
-                    };
-                    const badgeClass =
-                      meta.tone === 'err'
-                        ? 'bg-red-100 text-red-900 border-red-300'
-                        : meta.tone === 'warn'
-                          ? 'bg-amber-100 text-amber-900 border-amber-300'
-                          : 'bg-emerald-100 text-emerald-900 border-emerald-300';
-                    return (
-                      <div
-                        key={entry.id}
-                        className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center gap-2 min-w-0">
-                          <span
-                            className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold shrink-0 ${badgeClass}`}
-                          >
-                            {meta.label}
-                          </span>
-                          {entry.detail && (
-                            <span className="text-neutral-700 truncate">{entry.detail}</span>
-                          )}
-                        </div>
-                        <span className="font-mono text-[11px] text-neutral-600 shrink-0 tabular-nums">
-                          {entry.ipPrefix} &middot; {new Date(entry.timestamp).toLocaleString()}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
             </section>
 
             {/* Saved Apparatus Rigs */}
