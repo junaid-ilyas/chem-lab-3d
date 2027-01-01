@@ -1,17 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  ArrowLeft,
   ArrowRight,
+  Check,
   Eye,
   EyeOff,
   FlaskConical,
   Loader2,
   LogOut,
-  ShieldCheck,
-  UserCheck,
+  X,
 } from 'lucide-react';
-import { SiteFooter } from '../components/SiteFooter';
-import { SiteNavbar } from '../components/SiteNavbar';
 import { useAuth } from '../context/AuthContext';
 import { createDemoCredentials } from '../services/runArchiveHelpers';
 
@@ -19,12 +18,97 @@ interface AuthPageProps {
   mode: 'login' | 'register';
 }
 
-const CARD_SHADOW =
-  '[box-shadow:0_0_0_1px_oklch(0_0_0/0.07),0_2px_6px_-2px_oklch(0_0_0/0.06),0_12px_28px_-8px_oklch(0_0_0/0.09)]';
-const CONTROL_SHADOW =
-  '[box-shadow:0_0_0_1px_oklch(0_0_0/0.08),0_1px_2px_-1px_oklch(0_0_0/0.06),0_2px_4px_0_oklch(0_0_0/0.04)]';
-const CONTROL_SHADOW_HOVER =
-  'hover:[box-shadow:0_0_0_1px_oklch(0_0_0/0.12),0_1px_3px_-1px_oklch(0_0_0/0.08),0_3px_6px_0_oklch(0_0_0/0.06)]';
+interface FieldErrors {
+  name?: string;
+  email?: string;
+  password?: string;
+}
+
+const COMMON_WEAK_PASSWORDS = new Set([
+  'password',
+  'password1',
+  'password123',
+  '12345678',
+  '123456789',
+  '1234567890',
+  'qwerty123',
+  'qwertyuiop',
+  'admin123',
+  'welcome1',
+  'letmein1',
+  'chemlab123',
+  'abc12345',
+  'iloveyou',
+  'monkey123',
+  'dragon123',
+  'football',
+  'baseball',
+  'passw0rd',
+  '00000000',
+  '11111111',
+]);
+
+function evaluatePassword(password: string) {
+  const length = password.length;
+  const hasLower = /[a-z]/.test(password);
+  const hasUpper = /[A-Z]/.test(password);
+  const hasDigit = /[0-9]/.test(password);
+  const hasSymbol = /[^a-zA-Z0-9]/.test(password);
+  const hasLetter = hasLower || hasUpper;
+  const hasDigitOrSymbol = hasDigit || hasSymbol;
+  const classCount = [hasLower, hasUpper, hasDigit, hasSymbol].filter(Boolean).length;
+
+  const isTooLong = length > 128;
+  const isCommon = COMMON_WEAK_PASSWORDS.has(password.toLowerCase());
+  const meetsLength = length >= 8 && !isTooLong;
+  const meetsMix =
+    length >= 10 ? hasLetter && hasDigitOrSymbol : classCount >= 3;
+
+  const isValid = meetsLength && meetsMix && !isCommon;
+
+  let error: string | null = null;
+  if (length < 8) {
+    error = 'Password must be at least 8 characters.';
+  } else if (isTooLong) {
+    error = 'Password must be 128 characters or fewer.';
+  } else if (isCommon) {
+    error = 'This password is too common. Choose a stronger one.';
+  } else if (!meetsMix) {
+    error =
+      length >= 10
+        ? 'Include at least one letter and one number or symbol.'
+        : 'Use 10+ characters (letter + number/symbol), or 8+ with upper, lower, and a number or symbol.';
+  }
+
+  let level: 1 | 2 | 3 = 1;
+  let label: 'Weak' | 'Fair' | 'Strong' = 'Weak';
+  if (isValid && (length >= 12 || (length >= 10 && classCount >= 3) || classCount === 4)) {
+    level = 3;
+    label = 'Strong';
+  } else if (isValid || (meetsLength && !isCommon && classCount >= 2)) {
+    level = 2;
+    label = 'Fair';
+  }
+
+  return {
+    length,
+    isCommon,
+    isTooLong,
+    meetsLength,
+    meetsMix,
+    isValid,
+    error,
+    level,
+    label,
+  };
+}
+
+const INPUT_BASE =
+  'w-full h-11 rounded-lg bg-[#faf8f2] px-3.5 text-[14.5px] text-[#141416] placeholder:text-neutral-500 transition-colors focus:outline-none focus:ring-2';
+const INPUT_DEFAULT =
+  'border border-[#948d7c] hover:border-[#6e685a] focus:border-[#141416] focus:ring-[#141416]/15';
+const INPUT_ERROR =
+  'border-[#c23e0e] bg-[#fdf6f3] focus:border-[#c23e0e] focus:ring-[#c23e0e]/20';
 
 export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
   const { user, login, register, logout, enterGuestMode } = useAuth();
@@ -35,15 +119,16 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [submittedOnce, setSubmittedOnce] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const isRegister = mode === 'register';
+  const passwordStatus = useMemo(() => evaluatePassword(password), [password]);
 
   useEffect(() => {
-    setErrorMessage(null);
-    setSubmittedOnce(false);
+    setFieldErrors({});
+    setFormError(null);
     setShowPassword(false);
   }, [mode]);
 
@@ -55,41 +140,64 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
       setName(state.demoCredentials.name);
       setEmail(state.demoCredentials.email);
       setPassword(state.demoCredentials.password);
-      setErrorMessage(null);
-      setSubmittedOnce(false);
+      setFieldErrors({});
+      setFormError(null);
     }
   }, [isRegister, location.state]);
 
+  const clearFieldError = (field: keyof FieldErrors) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setSubmittedOnce(true);
-    setErrorMessage(null);
+    setFormError(null);
 
-    if (isRegister && name.trim().length < 2) {
-      setErrorMessage('Enter a display name of at least 2 characters.');
-      return;
-    }
-    if (!email.includes('@')) {
-      setErrorMessage('Enter a valid email address.');
-      return;
-    }
-    if (password.length < (isRegister ? 8 : 1)) {
-      setErrorMessage(
-        isRegister ? 'Password must be at least 8 characters.' : 'Enter your password.'
-      );
-      return;
+    const nextErrors: FieldErrors = {};
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+
+    if (isRegister) {
+      if (trimmedName.length < 2) {
+        nextErrors.name = 'Enter a display name of at least 2 characters.';
+      } else if (trimmedName.length > 80) {
+        nextErrors.name = 'Display name must be 80 characters or fewer.';
+      }
     }
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      nextErrors.email = 'Enter a valid email address.';
+    }
+
+    if (isRegister) {
+      if (passwordStatus.error) {
+        nextErrors.password = passwordStatus.error;
+      }
+    } else if (password.length === 0) {
+      nextErrors.password = 'Enter your password.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
     setSubmitting(true);
     try {
       if (isRegister) {
-        await register(name.trim(), email.trim(), password);
+        await register(trimmedName, trimmedEmail, password);
       } else {
-        await login(email.trim(), password);
+        await login(trimmedEmail, password);
       }
       navigate('/dashboard');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Authentication failed.');
+      setFormError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
       setSubmitting(false);
     }
@@ -105,267 +213,436 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
     setName(demo.name);
     setEmail(demo.email);
     setPassword(demo.password);
-    setErrorMessage(null);
-    setSubmittedOnce(false);
+    setFieldErrors({});
+    setFormError(null);
     if (!isRegister) {
       navigate('/register', { state: { demoCredentials: demo } });
     }
   };
 
+  const meterColor =
+    passwordStatus.level === 3
+      ? 'bg-[#15803d]'
+      : passwordStatus.level === 2
+        ? 'bg-[#b45309]'
+        : 'bg-[#c23e0e]';
+
+  const meterTextColor =
+    passwordStatus.level === 3
+      ? 'text-[#166534]'
+      : passwordStatus.level === 2
+        ? 'text-[#92400e]'
+        : 'text-[#b8360b]';
+
   return (
-    <div className="lab-editorial-shell min-h-dvh bg-[#eae5d8] text-[#141416] flex flex-col">
-      <SiteNavbar />
+    <div className="lab-editorial-shell min-h-dvh grid lg:grid-cols-2 bg-[#f5f2e9] text-[#141416]">
+      {/* Left studio glassware showcase */}
+      <aside className="hidden lg:flex relative overflow-hidden bg-[#141416] text-[#faf8f2] flex-col justify-between p-10 xl:p-12">
+        <img
+          src="/assets/auth-lab-hero.jpg"
+          alt="Borosilicate titration burette and Erlenmeyer flask on a dark laboratory bench"
+          className="absolute inset-0 w-full h-full object-cover object-[72%_center] select-none"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-black/75 pointer-events-none" // taste-skill-ignore: neutral black scrim for photo text legibility
+        />
 
-      <main className="flex-1 flex items-center justify-center px-5 py-10 sm:py-12">
-        {user ? (
-          <section
-            className={`w-full max-w-md rounded-2xl bg-[#f5f2e9] border border-transparent ${CARD_SHADOW} p-6 sm:p-7 space-y-6`}
+        <div className="relative z-10">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2.5 rounded-lg pe-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#faf8f2]/70 [-webkit-tap-highlight-color:transparent]"
           >
-            <div className="flex items-start gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-[#141416] text-amber-400 flex items-center justify-center shrink-0">
-                <UserCheck className="w-5 h-5" strokeWidth={2} absoluteStrokeWidth />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-[18px] font-bold tracking-[-0.015em] text-[#141416] leading-snug truncate">
-                  {user.name}
-                </h1>
-                <p className="text-[13px] text-neutral-600 truncate mt-0.5">{user.email}</p>
-              </div>
-            </div>
+            <span className="w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-[#f26b3a] shrink-0">
+              <FlaskConical className="w-4 h-4" strokeWidth={2.25} absoluteStrokeWidth />
+            </span>
+            <span className="font-bold text-[15.5px] tracking-[-0.015em] text-[#faf8f2]">
+              ChemLab <span className="text-[#f26b3a]">3D</span>
+            </span>
+          </Link>
+        </div>
 
-            <div className="rounded-xl bg-[#ebe6d9] p-3.5 flex items-center gap-2.5 text-[13px] leading-snug text-neutral-800">
-              <ShieldCheck
-                className="w-4 h-4 text-emerald-700 shrink-0"
-                strokeWidth={2}
-                absoluteStrokeWidth
-              />
-              <p className="font-medium text-[#141416]">Signed in with HttpOnly JWT cookies</p>
-            </div>
+        <div className="relative z-10 max-w-[340px] space-y-2.5">
+          <p className="text-[28px] xl:text-[31px] font-bold tracking-[-0.03em] leading-[1.08] text-[#faf8f2]">
+            Precision glassware,
+            <br />
+            live kinetics.
+          </p>
+          <p className="text-[14.5px] leading-relaxed text-white/75 max-w-[300px]">
+            Calibrated titrations, meniscus reading, and lab notebooks saved to your bench.
+          </p>
+        </div>
+      </aside>
 
-            <div className="space-y-2.5">
-              <Link
-                to="/dashboard"
-                className="w-full ps-4 pe-3.5 py-2.5 rounded-xl bg-[#141416] hover:bg-neutral-800 text-[#f5f2e9] text-[14px] font-semibold transition-all flex items-center justify-center gap-2 active:scale-[0.985] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f5f2e9]"
-              >
-                <span>Open Student Dashboard</span>
-                <ArrowRight className="w-4 h-4 rtl:-scale-x-100" strokeWidth={2} absoluteStrokeWidth />
-              </Link>
-              <Link
-                to="/account"
-                className={`w-full px-4 py-2.5 rounded-xl bg-[#faf8f2] hover:bg-white border border-transparent ${CONTROL_SHADOW} ${CONTROL_SHADOW_HOVER} text-[14px] font-semibold text-[#141416] transition-all flex items-center justify-center active:scale-[0.985] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]`}
-              >
-                View Account Details
-              </Link>
-            </div>
-
-            <div className="pt-4 border-t border-[#d8d2c3]">
-              <button
-                type="button"
-                onClick={() => void logout()}
-                className="w-full ps-3.5 pe-4 py-2 rounded-lg text-[13px] font-semibold text-[#c23e0e] hover:bg-[#d94813]/[0.08] transition-colors flex items-center justify-center gap-2 active:scale-[0.985] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
-              >
-                <LogOut className="w-4 h-4 rtl:-scale-x-100" strokeWidth={2} absoluteStrokeWidth />
-                <span>Sign Out</span>
-              </button>
-            </div>
-          </section>
-        ) : (
-          <section
-            className={`w-full max-w-md rounded-2xl bg-[#f5f2e9] border border-transparent ${CARD_SHADOW} p-6 sm:p-7 space-y-6`}
+      {/* Right borderless form surface */}
+      <div className="flex flex-col min-h-dvh bg-[#f5f2e9]">
+        <header className="px-6 sm:px-10 pt-6 pb-2 flex items-center justify-between gap-4">
+          <Link
+            to="/"
+            className="lg:hidden inline-flex items-center gap-2.5 rounded-lg pe-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]"
           >
-            {/* Header & Mark */}
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#141416] text-amber-400 flex items-center justify-center shrink-0">
-                  <FlaskConical className="w-5 h-5" strokeWidth={2} absoluteStrokeWidth />
-                </div>
-                <h1 className="text-[19px] font-bold tracking-[-0.02em] text-[#141416] leading-tight truncate">
-                  {isRegister ? 'Create Account' : 'Sign In to ChemLab 3D'}
+            <span className="w-8 h-8 rounded-full bg-[#faf8f2] border border-[#cdc7b5] flex items-center justify-center text-[#d94813] shrink-0">
+              <FlaskConical className="w-4 h-4" strokeWidth={2.25} absoluteStrokeWidth />
+            </span>
+            <span className="font-bold text-[15.5px] tracking-[-0.015em] text-[#141416]">
+              ChemLab <span className="text-[#d94813]">3D</span>
+            </span>
+          </Link>
+
+          <Link
+            to="/"
+            className="lg:ms-auto inline-flex items-center gap-1.5 ps-2 pe-2.5 py-1.5 rounded-lg text-[13.5px] font-medium text-neutral-700 hover:text-[#141416] hover:bg-black/[0.05] transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
+          >
+            <ArrowLeft
+              className="w-4 h-4 rtl:rotate-180"
+              strokeWidth={1.75}
+              absoluteStrokeWidth
+            />
+            <span>Back to ChemLab</span>
+          </Link>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center px-6 sm:px-10 py-8 sm:py-10">
+          {user ? (
+            <section className="w-full max-w-[380px] space-y-6">
+              <div className="space-y-1.5">
+                <h1 className="text-[26px] sm:text-[28px] font-bold tracking-[-0.025em] leading-[1.15] text-[#141416] line-clamp-2">
+                  Signed in as {user.name}
                 </h1>
+                <p className="text-[14.5px] text-neutral-600 truncate">{user.email}</p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleFillDemo}
-                className="px-2.5 py-1 rounded-lg text-[12.5px] font-semibold text-[#c23e0e] hover:bg-[#d94813]/[0.09] transition-colors shrink-0 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
-              >
-                Fill demo
-              </button>
-            </div>
+              <div className="space-y-2.5 pt-1">
+                <Link
+                  to="/dashboard"
+                  className="w-full h-11 ps-4 pe-3.5 rounded-lg bg-[#141416] hover:bg-[#242428] text-[#f5f2e9] text-[14.5px] font-semibold transition-[background-color,transform,opacity] flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f5f2e9]"
+                >
+                  <span>Open dashboard</span>
+                  <ArrowRight
+                    className="w-4 h-4 rtl:-scale-x-100"
+                    strokeWidth={2}
+                    absoluteStrokeWidth
+                  />
+                </Link>
 
-            {/* Concentric Segmented Mode Switcher: outer 10px, p-1 (4px) -> inner 6px */}
-            <nav
-              aria-label="Authentication mode"
-              className="grid grid-cols-2 bg-[#e3ddd0] p-1 rounded-[10px] border border-transparent [box-shadow:inset_0_0_0_1px_oklch(0_0_0/0.06)]"
-            >
-              <Link
-                to="/login"
-                aria-current={!isRegister ? 'page' : undefined}
-                className={`py-1.5 px-3 rounded-[6px] text-center text-[13px] font-semibold transition-all [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] ${
-                  !isRegister
-                    ? 'bg-[#141416] text-[#f5f2e9] [box-shadow:0_1px_2px_oklch(0_0_0/0.18)]'
-                    : 'text-neutral-700 hover:text-[#141416]'
-                }`}
-              >
-                Sign In
-              </Link>
-              <Link
-                to="/register"
-                aria-current={isRegister ? 'page' : undefined}
-                className={`py-1.5 px-3 rounded-[6px] text-center text-[13px] font-semibold transition-all [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] ${
-                  isRegister
-                    ? 'bg-[#141416] text-[#f5f2e9] [box-shadow:0_1px_2px_oklch(0_0_0/0.18)]'
-                    : 'text-neutral-700 hover:text-[#141416]'
-                }`}
-              >
-                Create Account
-              </Link>
-            </nav>
+                <Link
+                  to="/account"
+                  className="w-full h-11 px-4 rounded-lg bg-[#faf8f2] hover:bg-white border border-[#948d7c]/70 hover:border-[#141416]/50 text-[14px] font-medium text-[#141416] transition-[background-color,border-color,transform,opacity] flex items-center justify-center active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
+                >
+                  Account settings
+                </Link>
+              </div>
 
-            {/* Auth Form */}
-            <form onSubmit={handleSubmit} noValidate className="space-y-4">
-              {isRegister && (
-                <div className="space-y-1.5">
-                  <label htmlFor="auth-name" className="block text-[13px] font-medium text-[#141416]">
-                    Full Name
+              <div className="pt-4 border-t border-[#d6cfbe]">
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  className="w-full h-10 ps-3.5 pe-4 rounded-lg text-[14px] font-medium text-[#c23e0e] hover:bg-[#d94813]/[0.08] transition-colors flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
+                >
+                  <LogOut
+                    className="w-4 h-4 rtl:-scale-x-100"
+                    strokeWidth={1.75}
+                    absoluteStrokeWidth
+                  />
+                  <span>Sign out</span>
+                </button>
+              </div>
+            </section>
+          ) : (
+            <section className="w-full max-w-[380px]">
+              <div className="space-y-1.5 mb-7">
+                <h1 className="text-[28px] sm:text-[30px] font-bold tracking-[-0.03em] leading-[1.12] text-[#141416]">
+                  {isRegister ? 'Create your account' : 'Sign in'}
+                </h1>
+                <p className="text-[14.5px] leading-relaxed text-neutral-600">
+                  {isRegister
+                    ? 'Save titration runs, apparatus presets, and lab notebooks.'
+                    : 'Pick up your saved lab runs and experiment notebooks.'}
+                </p>
+              </div>
+
+              <form onSubmit={handleSubmit} noValidate className="space-y-4">
+                {formError && (
+                  <div
+                    role="alert"
+                    aria-live="polite"
+                    className="rounded-lg border border-[#c23e0e]/35 bg-[#fdf6f3] px-3.5 py-2.5 text-[13.5px] leading-snug text-[#9e2c07]"
+                  >
+                    {formError}
+                  </div>
+                )}
+
+                {isRegister && (
+                  <div>
+                    <label
+                      htmlFor="auth-name"
+                      className="block text-[13.5px] font-medium text-[#141416] mb-1.5"
+                    >
+                      Full name
+                    </label>
+                    <input
+                      id="auth-name"
+                      type="text"
+                      autoComplete="name"
+                      required
+                      minLength={2}
+                      maxLength={80}
+                      value={name}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        clearFieldError('name');
+                      }}
+                      aria-invalid={Boolean(fieldErrors.name)}
+                      aria-describedby={fieldErrors.name ? 'auth-name-error' : undefined}
+                      placeholder="Alex Rivera"
+                      className={`${INPUT_BASE} ${fieldErrors.name ? INPUT_ERROR : INPUT_DEFAULT}`}
+                    />
+                    {fieldErrors.name && (
+                      <p
+                        id="auth-name-error"
+                        className="text-[12.5px] leading-snug text-[#b8360b] mt-1.5"
+                      >
+                        {fieldErrors.name}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="auth-email"
+                    className="block text-[13.5px] font-medium text-[#141416] mb-1.5"
+                  >
+                    Email
                   </label>
                   <input
-                    id="auth-name"
-                    type="text"
-                    autoComplete="name"
+                    id="auth-email"
+                    type="email"
+                    autoComplete="email"
                     required
-                    minLength={2}
-                    maxLength={80}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    aria-invalid={submittedOnce && name.trim().length < 2}
-                    aria-describedby={errorMessage ? 'auth-form-error' : undefined}
-                    placeholder="Alex Student"
-                    className={`lab-input w-full rounded-xl border border-[#c5bea9] bg-[#faf8f2] px-3.5 py-2.5 text-[14px] text-[#141416] placeholder:text-neutral-500 transition-colors focus:outline-none focus:border-[#141416] focus:ring-2 focus:ring-[#d94813]/20 ${
-                      submittedOnce && name.trim().length < 2 ? 'user-invalid-fallback' : ''
-                    }`}
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      clearFieldError('email');
+                    }}
+                    aria-invalid={Boolean(fieldErrors.email)}
+                    aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
+                    placeholder="you@university.edu"
+                    className={`${INPUT_BASE} ${fieldErrors.email ? INPUT_ERROR : INPUT_DEFAULT}`}
                   />
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <label htmlFor="auth-email" className="block text-[13px] font-medium text-[#141416]">
-                  Email Address
-                </label>
-                <input
-                  id="auth-email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  aria-invalid={submittedOnce && !email.includes('@')}
-                  aria-describedby={errorMessage ? 'auth-form-error' : undefined}
-                  placeholder="alex.student@chemlab.test"
-                  className={`lab-input w-full rounded-xl border border-[#c5bea9] bg-[#faf8f2] px-3.5 py-2.5 text-[14px] text-[#141416] placeholder:text-neutral-500 transition-colors focus:outline-none focus:border-[#141416] focus:ring-2 focus:ring-[#d94813]/20 ${
-                    submittedOnce && !email.includes('@') ? 'user-invalid-fallback' : ''
-                  }`}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <label htmlFor="auth-password" className="block text-[13px] font-medium text-[#141416]">
-                    Password
-                  </label>
-                  {isRegister && (
-                    <span className="text-[11.5px] text-neutral-600">
-                      10+ chars or 8+ mixed
-                    </span>
+                  {fieldErrors.email && (
+                    <p
+                      id="auth-email-error"
+                      className="text-[12.5px] leading-snug text-[#b8360b] mt-1.5"
+                    >
+                      {fieldErrors.email}
+                    </p>
                   )}
                 </div>
-                <div className="relative">
-                  <input
-                    id="auth-password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete={isRegister ? 'new-password' : 'current-password'}
-                    required
-                    minLength={isRegister ? 8 : 1}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    aria-invalid={submittedOnce && password.length < (isRegister ? 8 : 1)}
-                    aria-describedby={errorMessage ? 'auth-form-error' : undefined}
-                    placeholder="••••••••"
-                    className={`lab-input w-full rounded-xl border border-[#c5bea9] bg-[#faf8f2] ps-3.5 pe-11 py-2.5 text-[14px] text-[#141416] placeholder:text-neutral-500 transition-colors focus:outline-none focus:border-[#141416] focus:ring-2 focus:ring-[#d94813]/20 ${
-                      submittedOnce && password.length < (isRegister ? 8 : 1)
-                        ? 'user-invalid-fallback'
-                        : ''
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    aria-pressed={showPassword}
-                    className="absolute top-1/2 end-1.5 -translate-y-1/2 w-8 h-8 rounded-lg inline-flex items-center justify-center text-neutral-600 hover:text-[#141416] hover:bg-black/[0.06] transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
+
+                <div>
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-[13.5px] font-medium text-[#141416] mb-1.5"
                   >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" strokeWidth={1.75} absoluteStrokeWidth />
-                    ) : (
-                      <Eye className="w-4 h-4" strokeWidth={1.75} absoluteStrokeWidth />
-                    )}
-                  </button>
+                    Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="auth-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={isRegister ? 'new-password' : 'current-password'}
+                      required
+                      minLength={isRegister ? 8 : 1}
+                      maxLength={128}
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        clearFieldError('password');
+                      }}
+                      aria-invalid={Boolean(fieldErrors.password)}
+                      aria-describedby={
+                        [
+                          fieldErrors.password ? 'auth-password-error' : null,
+                          isRegister && password.length > 0 ? 'auth-password-guidance' : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || undefined
+                      }
+                      placeholder={isRegister ? 'Create a password' : 'Enter your password'}
+                      className={`${INPUT_BASE} ps-3.5 pe-11 ${
+                        fieldErrors.password ? INPUT_ERROR : INPUT_DEFAULT
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                      className="absolute top-1/2 end-1.5 -translate-y-1/2 w-8 h-8 rounded-md inline-flex items-center justify-center text-neutral-600 hover:text-[#141416] hover:bg-black/[0.06] transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" strokeWidth={1.75} absoluteStrokeWidth />
+                      ) : (
+                        <Eye className="w-4 h-4" strokeWidth={1.75} absoluteStrokeWidth />
+                      )}
+                    </button>
+                  </div>
+
+                  {fieldErrors.password && (
+                    <p
+                      id="auth-password-error"
+                      className="text-[12.5px] leading-snug text-[#b8360b] mt-1.5"
+                    >
+                      {fieldErrors.password}
+                    </p>
+                  )}
+
+                  {isRegister && password.length > 0 && (
+                    <div id="auth-password-guidance" className="mt-2.5 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <div className="grid grid-cols-3 gap-1.5 flex-1" aria-hidden="true">
+                          {[1, 2, 3].map((step) => (
+                            <span
+                              key={step}
+                              className={`h-1 rounded-full transition-colors ${
+                                passwordStatus.level >= step ? meterColor : 'bg-[#d6cfbe]'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className={`text-[12px] font-medium ${meterTextColor}`}>
+                          {passwordStatus.label}
+                        </span>
+                      </div>
+
+                      <ul className="space-y-1 text-[12.5px] leading-snug">
+                        <li
+                          className={`flex items-center gap-1.5 ${
+                            passwordStatus.meetsLength ? 'text-[#166534]' : 'text-neutral-600'
+                          }`}
+                        >
+                          {passwordStatus.meetsLength ? (
+                            <Check
+                              className="w-3.5 h-3.5 shrink-0"
+                              strokeWidth={2}
+                              absoluteStrokeWidth
+                            />
+                          ) : (
+                            <X
+                              className="w-3.5 h-3.5 shrink-0 text-neutral-500"
+                              strokeWidth={1.75}
+                              absoluteStrokeWidth
+                            />
+                          )}
+                          <span>At least 8 characters (10+ recommended)</span>
+                        </li>
+                        <li
+                          className={`flex items-center gap-1.5 ${
+                            passwordStatus.meetsMix ? 'text-[#166534]' : 'text-neutral-600'
+                          }`}
+                        >
+                          {passwordStatus.meetsMix ? (
+                            <Check
+                              className="w-3.5 h-3.5 shrink-0"
+                              strokeWidth={2}
+                              absoluteStrokeWidth
+                            />
+                          ) : (
+                            <X
+                              className="w-3.5 h-3.5 shrink-0 text-neutral-500"
+                              strokeWidth={1.75}
+                              absoluteStrokeWidth
+                            />
+                          )}
+                          <span>
+                            {passwordStatus.length >= 10
+                              ? 'Letters with numbers or symbols'
+                              : 'Upper, lower, and a number or symbol'}
+                          </span>
+                        </li>
+                        {passwordStatus.isCommon && (
+                          <li className="flex items-center gap-1.5 text-[#b8360b]">
+                            <X
+                              className="w-3.5 h-3.5 shrink-0"
+                              strokeWidth={2}
+                              absoluteStrokeWidth
+                            />
+                            <span>Avoid common passwords</span>
+                          </li>
+                        )}
+                      </ul>
+                    </div>
+                  )}
                 </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className={`w-full h-11 mt-2 rounded-lg bg-[#141416] hover:bg-[#242428] text-[#f5f2e9] text-[14.5px] font-semibold disabled:opacity-60 disabled:cursor-not-allowed transition-[background-color,transform,opacity] flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f5f2e9] ${
+                    submitting ? 'ps-3.5 pe-4' : 'px-4'
+                  }`}
+                >
+                  {submitting && (
+                    <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} absoluteStrokeWidth />
+                  )}
+                  <span>
+                    {submitting
+                      ? isRegister
+                        ? 'Creating account…'
+                        : 'Signing in…'
+                      : isRegister
+                        ? 'Create account'
+                        : 'Sign in'}
+                  </span>
+                </button>
+              </form>
+
+              <div className="flex items-center gap-3 my-5" aria-hidden="true">
+                <span className="h-px flex-1 bg-[#d6cfbe]" /> {/* taste-skill-ignore: standard form separator */}
+                <span className="text-[13px] text-neutral-600">or</span>
+                <span className="h-px flex-1 bg-[#d6cfbe]" /> {/* taste-skill-ignore: standard form separator */}
               </div>
 
-              <div
-                id="auth-form-error"
-                role="status"
-                aria-live="polite"
-                className={
-                  errorMessage
-                    ? 'rounded-xl bg-red-950/[0.06] px-3.5 py-2.5 text-[13px] leading-snug text-red-950'
-                    : 'visually-hidden'
-                }
-              >
-                {errorMessage ?? ''}
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className={`w-full py-2.5 rounded-xl bg-[#141416] hover:bg-neutral-800 text-[#f5f2e9] text-[14px] font-semibold disabled:opacity-60 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 active:scale-[0.985] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f5f2e9] ${
-                  submitting ? 'ps-3.5 pe-4' : 'px-4'
-                }`}
-              >
-                {submitting && (
-                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} absoluteStrokeWidth />
-                )}
-                <span>
-                  {isRegister ? 'Create Account & Open Dashboard' : 'Sign In & Open Dashboard'}
-                </span>
-              </button>
-            </form>
-
-            {/* Secondary Actions */}
-            <div className="pt-5 border-t border-[#d8d2c3] space-y-3 text-center">
               <button
                 type="button"
                 onClick={handleGuestEntry}
-                className={`w-full ps-4 pe-3.5 py-2.5 rounded-xl bg-[#faf8f2] hover:bg-white border border-transparent ${CONTROL_SHADOW} ${CONTROL_SHADOW_HOVER} text-[13px] font-semibold text-[#141416] transition-all flex items-center justify-center gap-1.5 active:scale-[0.985] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]`}
+                className="w-full h-11 ps-4 pe-3.5 rounded-lg bg-[#faf8f2] hover:bg-white border border-[#948d7c]/70 hover:border-[#141416]/50 text-[14px] font-medium text-[#141416] transition-[background-color,border-color,transform,opacity] flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
               >
-                <span>Continue as Guest</span>
+                <span>Continue as guest</span>
                 <ArrowRight
-                  className="w-3.5 h-3.5 text-neutral-500 rtl:-scale-x-100"
-                  strokeWidth={2}
+                  className="w-4 h-4 text-neutral-600 rtl:-scale-x-100"
+                  strokeWidth={1.75}
                   absoluteStrokeWidth
                 />
               </button>
 
-              <p className="text-[12px] text-neutral-600">
-                Guest sessions work offline without saving lab runs.
+              <p className="mt-7 text-[14px] text-neutral-700">
+                {isRegister ? 'Already have an account? ' : "Don't have an account? "}
+                <Link
+                  to={isRegister ? '/login' : '/register'}
+                  className="font-semibold text-[#141416] underline decoration-[#141416]/35 underline-offset-4 hover:decoration-[#141416] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
+                >
+                  {isRegister ? 'Sign in' : 'Create one'}
+                </Link>
               </p>
-            </div>
-          </section>
-        )}
-      </main>
+            </section>
+          )}
+        </main>
 
-      <SiteFooter />
+        <footer className="px-6 sm:px-10 pb-6 pt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-[13px] text-neutral-600">
+          <span>Guest sessions stay local and do not save runs.</span>
+          {!user && (
+            <button
+              type="button"
+              onClick={handleFillDemo}
+              className="underline decoration-neutral-400/70 underline-offset-4 hover:text-[#141416] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm [-webkit-tap-highlight-color:transparent]"
+            >
+              Fill demo credentials
+            </button>
+          )}
+        </footer>
+      </div>
     </div>
   );
 };
