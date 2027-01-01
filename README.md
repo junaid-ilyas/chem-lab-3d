@@ -121,7 +121,6 @@ src/
 tsconfig.app.json                     # Strict TypeScript config for browser client (src/)
 tsconfig.server.json                  # Strict TypeScript config for Node backend (server/, server.ts, vite.config.ts)
 public/assets/auth-lab-hero.jpg       # Bespoke studio titration glassware photography for Hero & Auth
-public/assets/aistudio/               # Additional static image assets
 ROADMAP.md                            # 6-phase architecture & feature roadmap
 DEVELOPMENT_WORKFLOW.md               # Canonical repo & verification rules
 ```
