@@ -90,6 +90,22 @@ function evaluatePassword(password: string) {
     label = 'Fair';
   }
 
+  let hint: { tone: 'valid' | 'error' | 'muted'; text: string };
+  if (isValid) {
+    hint = { tone: 'valid', text: 'Meets password requirements.' };
+  } else if (isCommon) {
+    hint = { tone: 'error', text: 'Too common — choose a less predictable password.' };
+  } else if (!meetsLength) {
+    hint = { tone: 'muted', text: 'Use at least 8 characters (10+ recommended).' };
+  } else if (length >= 10) {
+    hint = { tone: 'muted', text: 'Add a letter and a number or symbol.' };
+  } else {
+    hint = {
+      tone: 'muted',
+      text: 'Add upper, lower, and a number or symbol (or 10+ chars).',
+    };
+  }
+
   return {
     length,
     isCommon,
@@ -100,13 +116,20 @@ function evaluatePassword(password: string) {
     error,
     level,
     label,
+    hint,
   };
 }
 
+const CARD_SURFACE =
+  'w-full max-w-[404px] rounded-[20px] bg-[#faf8f2] border border-transparent [box-shadow:0_0_0_1px_oklch(0_0_0/0.06),0_2px_6px_-2px_oklch(0_0_0/0.05),0_18px_36px_-14px_oklch(0_0_0/0.1)] p-6 sm:p-7'; // taste-skill-ignore: lifted warm-ivory auth box requested by user
+
+const SECONDARY_BTN_SURFACE =
+  'bg-white hover:bg-[#fcfbf8] border border-transparent [box-shadow:0_0_0_1px_oklch(0_0_0/0.11),0_1px_2px_0_oklch(0_0_0/0.05)] hover:[box-shadow:0_0_0_1px_oklch(0_0_0/0.18),0_2px_4px_0_oklch(0_0_0/0.06)]'; // taste-skill-ignore: better-ui shadow ring for elevated secondary button
+
 const INPUT_BASE =
-  'w-full h-11 rounded-lg bg-[#faf8f2] px-3.5 text-[14.5px] text-[#141416] placeholder:text-neutral-500 transition-colors focus:outline-none focus:ring-2';
+  'w-full h-10 rounded-[10px] bg-white px-3.5 text-[14px] text-[#141416] placeholder:text-neutral-500 transition-[border-color,background-color,box-shadow] focus:outline-none focus:ring-2';
 const INPUT_DEFAULT =
-  'border border-[#948d7c] hover:border-[#6e685a] focus:border-[#141416] focus:ring-[#141416]/15';
+  'border border-[#b5ae9c] hover:border-[#8f8876] focus:border-[#d94813] focus:ring-[#d94813]/20';
 const INPUT_ERROR =
   'border-[#c23e0e] bg-[#fdf6f3] focus:border-[#c23e0e] focus:ring-[#c23e0e]/20';
 
@@ -235,9 +258,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
         : 'text-[#b8360b]';
 
   return (
-    <div className="lab-editorial-shell min-h-dvh grid lg:grid-cols-2 bg-[#f5f2e9] text-[#141416]">
+    <div className="lab-editorial-shell min-h-dvh lg:h-dvh lg:overflow-hidden grid lg:grid-cols-2 bg-[#e8e2d4] text-[#141416]">
       {/* Left studio glassware showcase */}
-      <aside className="hidden lg:flex relative overflow-hidden bg-[#141416] text-[#faf8f2] flex-col justify-between p-10 xl:p-12">
+      <aside className="hidden lg:flex relative h-full overflow-hidden bg-[#141416] text-[#faf8f2] flex-col justify-between p-10 xl:p-12">
         <img
           src="/assets/auth-lab-hero.jpg"
           alt="Borosilicate titration burette and Erlenmeyer flask on a dark laboratory bench"
@@ -274,9 +297,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
         </div>
       </aside>
 
-      {/* Right borderless form surface */}
-      <div className="flex flex-col min-h-dvh bg-[#f5f2e9]">
-        <header className="px-6 sm:px-10 pt-6 pb-2 flex items-center justify-between gap-4">
+      {/* Right warm-stone stage with lifted ivory rounded form box */}
+      <div className="flex flex-col min-h-dvh lg:min-h-0 lg:h-full lg:overflow-y-auto overscroll-contain bg-[#e8e2d4]">
+        <header className="px-6 sm:px-8 pt-4 pb-1 flex items-center justify-between gap-4 shrink-0">
           <Link
             to="/"
             className="lg:hidden inline-flex items-center gap-2.5 rounded-lg pe-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]"
@@ -302,20 +325,22 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
           </Link>
         </header>
 
-        <main className="flex-1 flex items-center justify-center px-6 sm:px-10 py-8 sm:py-10">
+        <main className="flex-1 flex items-center justify-center px-5 sm:px-8 py-3 sm:py-4">
           {user ? (
-            <section className="w-full max-w-[380px] space-y-6">
-              <div className="space-y-1.5">
-                <h1 className="text-[26px] sm:text-[28px] font-bold tracking-[-0.025em] leading-[1.15] text-[#141416] line-clamp-2">
+            <section className={`${CARD_SURFACE} space-y-5`}>
+              <div className="space-y-1">
+                <h1 className="text-[24px] sm:text-[26px] font-bold tracking-[-0.025em] leading-[1.15] text-[#141416] line-clamp-2">
                   Signed in as {user.name}
                 </h1>
-                <p className="text-[14.5px] text-neutral-600 truncate">{user.email}</p>
+                <p className="text-[13.5px] leading-snug text-neutral-600 truncate">
+                  {user.email}
+                </p>
               </div>
 
               <div className="space-y-2.5 pt-1">
                 <Link
                   to="/dashboard"
-                  className="w-full h-11 ps-4 pe-3.5 rounded-lg bg-[#141416] hover:bg-[#242428] text-[#f5f2e9] text-[14.5px] font-semibold transition-[background-color,transform,opacity] flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f5f2e9]"
+                  className="w-full h-10 ps-4 pe-3.5 rounded-[10px] bg-[#141416] hover:bg-[#242428] text-[#faf8f2] text-[14px] font-semibold transition-[background-color,transform,opacity] flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] focus-visible:ring-offset-2 focus-visible:ring-offset-[#faf8f2]"
                 >
                   <span>Open dashboard</span>
                   <ArrowRight
@@ -327,17 +352,17 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
 
                 <Link
                   to="/account"
-                  className="w-full h-11 px-4 rounded-lg bg-[#faf8f2] hover:bg-white border border-[#948d7c]/70 hover:border-[#141416]/50 text-[14px] font-medium text-[#141416] transition-[background-color,border-color,transform,opacity] flex items-center justify-center active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
+                  className={`w-full h-10 px-4 rounded-[10px] ${SECONDARY_BTN_SURFACE} text-[13.5px] font-medium text-[#141416] transition-[background-color,box-shadow,transform,opacity] flex items-center justify-center active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]`}
                 >
                   Account settings
                 </Link>
               </div>
 
-              <div className="pt-4 border-t border-[#d6cfbe]">
+              <div className="pt-1">
                 <button
                   type="button"
                   onClick={() => void logout()}
-                  className="w-full h-10 ps-3.5 pe-4 rounded-lg text-[14px] font-medium text-[#c23e0e] hover:bg-[#d94813]/[0.08] transition-colors flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
+                  className="w-full h-10 ps-3.5 pe-4 rounded-[10px] text-[13.5px] font-medium text-[#c23e0e] hover:bg-[#d94813]/[0.08] transition-colors flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
                 >
                   <LogOut
                     className="w-4 h-4 rtl:-scale-x-100"
@@ -349,24 +374,24 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
               </div>
             </section>
           ) : (
-            <section className="w-full max-w-[380px]">
-              <div className="space-y-1.5 mb-7">
-                <h1 className="text-[28px] sm:text-[30px] font-bold tracking-[-0.03em] leading-[1.12] text-[#141416]">
+            <section className={CARD_SURFACE}>
+              <div className="space-y-1 mb-5">
+                <h1 className="text-[24px] sm:text-[26px] font-bold tracking-[-0.025em] leading-[1.15] text-[#141416]">
                   {isRegister ? 'Create your account' : 'Sign in'}
                 </h1>
-                <p className="text-[14.5px] leading-relaxed text-neutral-600">
+                <p className="text-[13.5px] leading-snug text-neutral-600">
                   {isRegister
                     ? 'Save titration runs, apparatus presets, and lab notebooks.'
                     : 'Pick up your saved lab runs and experiment notebooks.'}
                 </p>
               </div>
 
-              <form onSubmit={handleSubmit} noValidate className="space-y-4">
+              <form onSubmit={handleSubmit} noValidate className="space-y-3">
                 {formError && (
                   <div
                     role="alert"
                     aria-live="polite"
-                    className="rounded-lg border border-[#c23e0e]/35 bg-[#fdf6f3] px-3.5 py-2.5 text-[13.5px] leading-snug text-[#9e2c07]"
+                    className="rounded-[10px] border border-[#c23e0e]/35 bg-[#fdf6f3] px-3.5 py-2 text-[13px] leading-snug text-[#9e2c07]"
                   >
                     {formError}
                   </div>
@@ -376,7 +401,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                   <div>
                     <label
                       htmlFor="auth-name"
-                      className="block text-[13.5px] font-medium text-[#141416] mb-1.5"
+                      className="block text-[13px] font-medium text-[#141416] mb-1"
                     >
                       Full name
                     </label>
@@ -400,7 +425,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                     {fieldErrors.name && (
                       <p
                         id="auth-name-error"
-                        className="text-[12.5px] leading-snug text-[#b8360b] mt-1.5"
+                        className="text-[12.5px] leading-snug text-[#b8360b] mt-1"
                       >
                         {fieldErrors.name}
                       </p>
@@ -411,7 +436,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 <div>
                   <label
                     htmlFor="auth-email"
-                    className="block text-[13.5px] font-medium text-[#141416] mb-1.5"
+                    className="block text-[13px] font-medium text-[#141416] mb-1"
                   >
                     Email
                   </label>
@@ -433,7 +458,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                   {fieldErrors.email && (
                     <p
                       id="auth-email-error"
-                      className="text-[12.5px] leading-snug text-[#b8360b] mt-1.5"
+                      className="text-[12.5px] leading-snug text-[#b8360b] mt-1"
                     >
                       {fieldErrors.email}
                     </p>
@@ -443,7 +468,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 <div>
                   <label
                     htmlFor="auth-password"
-                    className="block text-[13.5px] font-medium text-[#141416] mb-1.5"
+                    className="block text-[13px] font-medium text-[#141416] mb-1"
                   >
                     Password
                   </label>
@@ -479,7 +504,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
                       aria-pressed={showPassword}
-                      className="absolute top-1/2 end-1.5 -translate-y-1/2 w-8 h-8 rounded-md inline-flex items-center justify-center text-neutral-600 hover:text-[#141416] hover:bg-black/[0.06] transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
+                      className="absolute top-1/2 end-1 -translate-y-1/2 w-8 h-8 rounded-[6px] inline-flex items-center justify-center text-neutral-600 hover:text-[#141416] hover:bg-black/[0.06] transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
                     >
                       {showPassword ? (
                         <EyeOff className="w-4 h-4" strokeWidth={1.75} absoluteStrokeWidth />
@@ -492,21 +517,21 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                   {fieldErrors.password && (
                     <p
                       id="auth-password-error"
-                      className="text-[12.5px] leading-snug text-[#b8360b] mt-1.5"
+                      className="text-[12.5px] leading-snug text-[#b8360b] mt-1"
                     >
                       {fieldErrors.password}
                     </p>
                   )}
 
                   {isRegister && password.length > 0 && (
-                    <div id="auth-password-guidance" className="mt-2.5 space-y-2">
+                    <div id="auth-password-guidance" className="mt-2 space-y-1">
                       <div className="flex items-center gap-2">
                         <div className="grid grid-cols-3 gap-1.5 flex-1" aria-hidden="true">
                           {[1, 2, 3].map((step) => (
                             <span
                               key={step}
                               className={`h-1 rounded-full transition-colors ${
-                                passwordStatus.level >= step ? meterColor : 'bg-[#d6cfbe]'
+                                passwordStatus.level >= step ? meterColor : 'bg-[#dcd5c5]'
                               }`}
                             />
                           ))}
@@ -516,62 +541,34 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                         </span>
                       </div>
 
-                      <ul className="space-y-1 text-[12.5px] leading-snug">
-                        <li
-                          className={`flex items-center gap-1.5 ${
-                            passwordStatus.meetsLength ? 'text-[#166534]' : 'text-neutral-600'
-                          }`}
-                        >
-                          {passwordStatus.meetsLength ? (
-                            <Check
-                              className="w-3.5 h-3.5 shrink-0"
-                              strokeWidth={2}
-                              absoluteStrokeWidth
-                            />
-                          ) : (
-                            <X
-                              className="w-3.5 h-3.5 shrink-0 text-neutral-500"
-                              strokeWidth={1.75}
-                              absoluteStrokeWidth
-                            />
-                          )}
-                          <span>At least 8 characters (10+ recommended)</span>
-                        </li>
-                        <li
-                          className={`flex items-center gap-1.5 ${
-                            passwordStatus.meetsMix ? 'text-[#166534]' : 'text-neutral-600'
-                          }`}
-                        >
-                          {passwordStatus.meetsMix ? (
-                            <Check
-                              className="w-3.5 h-3.5 shrink-0"
-                              strokeWidth={2}
-                              absoluteStrokeWidth
-                            />
-                          ) : (
-                            <X
-                              className="w-3.5 h-3.5 shrink-0 text-neutral-500"
-                              strokeWidth={1.75}
-                              absoluteStrokeWidth
-                            />
-                          )}
-                          <span>
-                            {passwordStatus.length >= 10
-                              ? 'Letters with numbers or symbols'
-                              : 'Upper, lower, and a number or symbol'}
-                          </span>
-                        </li>
-                        {passwordStatus.isCommon && (
-                          <li className="flex items-center gap-1.5 text-[#b8360b]">
-                            <X
-                              className="w-3.5 h-3.5 shrink-0"
-                              strokeWidth={2}
-                              absoluteStrokeWidth
-                            />
-                            <span>Avoid common passwords</span>
-                          </li>
+                      <p
+                        className={`flex items-center gap-1.5 text-[12.5px] leading-snug ${
+                          passwordStatus.hint.tone === 'valid'
+                            ? 'text-[#166534]'
+                            : passwordStatus.hint.tone === 'error'
+                              ? 'text-[#b8360b]'
+                              : 'text-neutral-600'
+                        }`}
+                      >
+                        {passwordStatus.hint.tone === 'valid' ? (
+                          <Check
+                            className="w-3.5 h-3.5 shrink-0"
+                            strokeWidth={2}
+                            absoluteStrokeWidth
+                          />
+                        ) : (
+                          <X
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              passwordStatus.hint.tone === 'error'
+                                ? 'text-[#b8360b]'
+                                : 'text-neutral-500'
+                            }`}
+                            strokeWidth={1.75}
+                            absoluteStrokeWidth
+                          />
                         )}
-                      </ul>
+                        <span>{passwordStatus.hint.text}</span>
+                      </p>
                     </div>
                   )}
                 </div>
@@ -579,7 +576,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className={`w-full h-11 mt-2 rounded-lg bg-[#141416] hover:bg-[#242428] text-[#f5f2e9] text-[14.5px] font-semibold disabled:opacity-60 disabled:cursor-not-allowed transition-[background-color,transform,opacity] flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f5f2e9] ${
+                  className={`w-full h-10 mt-1 rounded-[10px] bg-[#141416] hover:bg-[#242428] text-[#faf8f2] text-[14px] font-semibold disabled:opacity-60 disabled:cursor-not-allowed transition-[background-color,transform,opacity] flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] focus-visible:ring-offset-2 focus-visible:ring-offset-[#faf8f2] ${
                     submitting ? 'ps-3.5 pe-4' : 'px-4'
                   }`}
                 >
@@ -598,16 +595,16 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 </button>
               </form>
 
-              <div className="flex items-center gap-3 my-5" aria-hidden="true">
-                <span className="h-px flex-1 bg-[#d6cfbe]" /> {/* taste-skill-ignore: standard form separator */}
-                <span className="text-[13px] text-neutral-600">or</span>
-                <span className="h-px flex-1 bg-[#d6cfbe]" /> {/* taste-skill-ignore: standard form separator */}
+              <div className="flex items-center gap-3 my-3.5" aria-hidden="true">
+                <span className="h-px flex-1 bg-[#dfd8c8]" /> {/* taste-skill-ignore: standard form separator */}
+                <span className="text-[12.5px] text-neutral-600">or</span>
+                <span className="h-px flex-1 bg-[#dfd8c8]" /> {/* taste-skill-ignore: standard form separator */}
               </div>
 
               <button
                 type="button"
                 onClick={handleGuestEntry}
-                className="w-full h-11 ps-4 pe-3.5 rounded-lg bg-[#faf8f2] hover:bg-white border border-[#948d7c]/70 hover:border-[#141416]/50 text-[14px] font-medium text-[#141416] transition-[background-color,border-color,transform,opacity] flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
+                className={`w-full h-10 ps-4 pe-3.5 rounded-[10px] ${SECONDARY_BTN_SURFACE} text-[13.5px] font-medium text-[#141416] transition-[background-color,box-shadow,transform,opacity] flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]`}
               >
                 <span>Continue as guest</span>
                 <ArrowRight
@@ -617,11 +614,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 />
               </button>
 
-              <p className="mt-7 text-[14px] text-neutral-700">
+              <p className="mt-5 text-center text-[13.5px] text-neutral-700">
                 {isRegister ? 'Already have an account? ' : "Don't have an account? "}
                 <Link
                   to={isRegister ? '/login' : '/register'}
-                  className="font-semibold text-[#141416] underline decoration-[#141416]/35 underline-offset-4 hover:decoration-[#141416] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
+                  className="font-semibold text-[#c23e0e] hover:text-[#a83208] underline decoration-[#d94813]/35 underline-offset-4 hover:decoration-[#d94813] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
                 >
                   {isRegister ? 'Sign in' : 'Create one'}
                 </Link>
@@ -630,13 +627,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
           )}
         </main>
 
-        <footer className="px-6 sm:px-10 pb-6 pt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-[13px] text-neutral-600">
+        <footer className="px-6 sm:px-8 pb-4 pt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[13px] text-neutral-600 shrink-0">
           <span>Guest sessions stay local and do not save runs.</span>
           {!user && (
             <button
               type="button"
               onClick={handleFillDemo}
-              className="underline decoration-neutral-400/70 underline-offset-4 hover:text-[#141416] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm [-webkit-tap-highlight-color:transparent]"
+              className="underline decoration-neutral-400/70 underline-offset-4 hover:text-[#c23e0e] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm [-webkit-tap-highlight-color:transparent]"
             >
               Fill demo credentials
             </button>
