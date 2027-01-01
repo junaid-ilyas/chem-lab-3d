@@ -308,7 +308,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
               <FlaskConical className="w-4 h-4" strokeWidth={2.25} absoluteStrokeWidth />
             </span>
             <span className="font-bold text-[15.5px] tracking-[-0.015em] text-[#141416]">
-              ChemLab <span className="text-[#d94813]">3D</span>
+              ChemLab <span className="text-[#a83208]">3D</span>
             </span>
           </Link>
 
@@ -362,7 +362,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 <button
                   type="button"
                   onClick={() => void logout()}
-                  className="w-full h-10 ps-3.5 pe-4 rounded-[10px] text-[13.5px] font-medium text-[#c23e0e] hover:bg-[#d94813]/[0.08] transition-colors flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
+                  className="w-full h-10 ps-3.5 pe-4 rounded-[10px] text-[13.5px] font-medium text-[#a83208] hover:text-[#8a2705] hover:bg-[#d94813]/[0.08] transition-colors flex items-center justify-center gap-2 active:scale-[0.99] motion-reduce:active:scale-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]"
                 >
                   <LogOut
                     className="w-4 h-4 rtl:-scale-x-100"
@@ -618,7 +618,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 {isRegister ? 'Already have an account? ' : "Don't have an account? "}
                 <Link
                   to={isRegister ? '/login' : '/register'}
-                  className="font-semibold text-[#c23e0e] hover:text-[#a83208] underline decoration-[#d94813]/35 underline-offset-4 hover:decoration-[#d94813] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
+                  className="font-semibold text-[#a83208] hover:text-[#8a2705] underline decoration-[#a83208]/40 underline-offset-4 hover:decoration-[#8a2705] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
                 >
                   {isRegister ? 'Sign in' : 'Create one'}
                 </Link>
@@ -633,7 +633,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
             <button
               type="button"
               onClick={handleFillDemo}
-              className="underline decoration-neutral-400/70 underline-offset-4 hover:text-[#c23e0e] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm [-webkit-tap-highlight-color:transparent]"
+              className="underline decoration-neutral-400/70 underline-offset-4 hover:text-[#a83208] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm [-webkit-tap-highlight-color:transparent]"
             >
               Fill demo credentials
             </button>

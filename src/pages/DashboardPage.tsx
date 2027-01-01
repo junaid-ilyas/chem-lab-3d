@@ -347,7 +347,7 @@ export const DashboardPage: React.FC = () => {
               <FlaskConical className="w-4 h-4" strokeWidth={2.25} absoluteStrokeWidth />
             </span>
             <span className="font-bold text-[15.5px] tracking-[-0.015em] text-[#141416]">
-              ChemLab <span className="text-[#d94813]">3D</span>
+              ChemLab <span className="text-[#a83208]">3D</span>
             </span>
           </Link>
 
@@ -470,7 +470,7 @@ export const DashboardPage: React.FC = () => {
                     setMobileNavOpen(false);
                     void logout();
                   }}
-                  className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#c23e0e] hover:bg-[#d94813]/[0.08] py-1 px-2 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]"
+                  className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#a83208] hover:text-[#8a2705] hover:bg-[#d94813]/[0.08] py-1 px-2 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]"
                 >
                   <LogOut className="w-3.5 h-3.5 rtl:-scale-x-100" strokeWidth={1.75} absoluteStrokeWidth />
                   <span>Sign out</span>
@@ -545,7 +545,7 @@ export const DashboardPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => toggleRunDetails(run.id)}
-                      className="text-[14px] font-semibold text-[#141416] hover:text-[#c23e0e] truncate text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
+                      className="text-[14px] font-semibold text-[#141416] hover:text-[#a83208] truncate text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
                     >
                       {run.title}
                     </button>
@@ -707,7 +707,7 @@ export const DashboardPage: React.FC = () => {
                         disabled={deletingId === run.id}
                         onClick={() => void handleDeleteRun(run.id)}
                         aria-label={`Delete run ${run.title}`}
-                        className="h-8 ps-2.5 pe-3 rounded-[8px] text-[12.5px] font-medium text-[#c23e0e] hover:bg-[#d94813]/[0.08] disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]"
+                        className="h-8 ps-2.5 pe-3 rounded-[8px] text-[12.5px] font-medium text-[#a83208] hover:text-[#8a2705] hover:bg-[#d94813]/[0.08] disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]"
                       >
                         <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} absoluteStrokeWidth />
                         <span>{deletingId === run.id ? 'Deleting…' : 'Delete'}</span>
@@ -773,7 +773,7 @@ export const DashboardPage: React.FC = () => {
             disabled={deletingRigId === rig.id}
             onClick={() => void handleDeleteRig(rig.id)}
             aria-label={`Delete rig ${rig.name}`}
-            className={`w-9 h-9 rounded-[9px] ${WHITE_CONTROL} inline-flex items-center justify-center text-neutral-600 hover:text-[#c23e0e] disabled:opacity-50 transition-[color,background-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]`}
+            className={`w-9 h-9 rounded-[9px] ${WHITE_CONTROL} inline-flex items-center justify-center text-neutral-600 hover:text-[#a83208] disabled:opacity-50 transition-[color,background-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]`}
           >
             <Trash2 className="w-4 h-4" strokeWidth={1.75} absoluteStrokeWidth />
           </button>
@@ -810,7 +810,7 @@ export const DashboardPage: React.FC = () => {
               <FlaskConical className="w-3.5 h-3.5" strokeWidth={2.25} absoluteStrokeWidth />
             </span>
             <span className="font-bold text-[15px] tracking-[-0.015em] text-[#141416] truncate">
-              ChemLab <span className="text-[#d94813]">3D</span>
+              ChemLab <span className="text-[#a83208]">3D</span>
             </span>
           </Link>
         </div>
@@ -1026,7 +1026,7 @@ export const DashboardPage: React.FC = () => {
                         <Link
                           to={exp.route}
                           onClick={handleBenchNavigate}
-                          className={`w-full h-9 ps-3.5 pe-3 rounded-[9px] ${WHITE_CONTROL} text-[13px] font-semibold text-[#141416] hover:text-[#c23e0e] inline-flex items-center justify-between transition-[color,background-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]`}
+                          className={`w-full h-9 ps-3.5 pe-3 rounded-[9px] ${WHITE_CONTROL} text-[13px] font-semibold text-[#141416] hover:text-[#a83208] inline-flex items-center justify-between transition-[color,background-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813]`}
                         >
                           <span>Launch bench</span>
                           <ArrowRight className="w-3.5 h-3.5 rtl:-scale-x-100" strokeWidth={2} absoluteStrokeWidth />
@@ -1055,7 +1055,7 @@ export const DashboardPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleSelectView('runs')}
-                      className="text-[13px] font-semibold text-[#c23e0e] hover:text-[#a83208] underline decoration-[#d94813]/35 underline-offset-4 hover:decoration-[#d94813] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
+                      className="text-[13px] font-semibold text-[#a83208] hover:text-[#8a2705] underline decoration-[#a83208]/40 underline-offset-4 hover:decoration-[#8a2705] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
                     >
                       View all runs
                     </button>
@@ -1105,7 +1105,7 @@ export const DashboardPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleSelectView('rigs')}
-                    className="text-[13px] font-semibold text-[#c23e0e] hover:text-[#a83208] underline decoration-[#d94813]/35 underline-offset-4 hover:decoration-[#d94813] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
+                    className="text-[13px] font-semibold text-[#a83208] hover:text-[#8a2705] underline decoration-[#a83208]/40 underline-offset-4 hover:decoration-[#8a2705] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
                   >
                     View all rigs
                   </button>

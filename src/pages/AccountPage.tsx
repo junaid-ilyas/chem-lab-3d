@@ -416,7 +416,7 @@ export const AccountPage: React.FC = () => {
               <FlaskConical className="w-4 h-4" strokeWidth={2.25} absoluteStrokeWidth />
             </span>
             <span className="font-bold text-[15.5px] tracking-[-0.015em] text-[#141416]">
-              ChemLab <span className="text-[#d94813]">3D</span>
+              ChemLab <span className="text-[#a83208]">3D</span>
             </span>
           </Link>
 
@@ -508,7 +508,7 @@ export const AccountPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleSignOut()}
-                  className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#c23e0e] hover:bg-[#d94813]/[0.08] py-1 px-2 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]"
+                  className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#a83208] hover:text-[#8a2705] hover:bg-[#d94813]/[0.08] py-1 px-2 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]"
                 >
                   <LogOut className="w-3.5 h-3.5 rtl:-scale-x-100" strokeWidth={1.75} absoluteStrokeWidth />
                   <span>Sign out</span>
@@ -580,7 +580,7 @@ export const AccountPage: React.FC = () => {
               <FlaskConical className="w-3.5 h-3.5" strokeWidth={2.25} absoluteStrokeWidth />
             </span>
             <span className="font-bold text-[15px] tracking-[-0.015em] text-[#141416] truncate">
-              ChemLab <span className="text-[#d94813]">3D</span>
+              ChemLab <span className="text-[#a83208]">3D</span>
             </span>
           </Link>
         </div>
@@ -655,7 +655,7 @@ export const AccountPage: React.FC = () => {
                 <Link
                   to="/labs/titration"
                   onClick={() => enterGuestMode()}
-                  className="sm:ms-1 text-[13.5px] font-semibold text-[#c23e0e] hover:text-[#a83208] underline decoration-[#d94813]/35 underline-offset-4 hover:decoration-[#d94813] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
+                  className="sm:ms-1 text-[13.5px] font-semibold text-[#a83208] hover:text-[#8a2705] underline decoration-[#a83208]/40 underline-offset-4 hover:decoration-[#8a2705] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] rounded-sm"
                 >
                   Continue as guest
                 </Link>
@@ -936,7 +936,7 @@ export const AccountPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void handleSignOut()}
-                    className={`h-10 ps-3.5 pe-4 rounded-[10px] ${WHITE_CONTROL} text-[13.5px] font-medium text-[#141416] hover:text-[#c23e0e] inline-flex items-center justify-center gap-2 shrink-0 transition-[color,background-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]`}
+                    className={`h-10 ps-3.5 pe-4 rounded-[10px] ${WHITE_CONTROL} text-[13.5px] font-medium text-[#141416] hover:text-[#a83208] inline-flex items-center justify-center gap-2 shrink-0 transition-[color,background-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d94813] [-webkit-tap-highlight-color:transparent]`}
                   >
                     <LogOut className="w-4 h-4 rtl:-scale-x-100" strokeWidth={1.75} absoluteStrokeWidth />
                     <span>Sign out</span>
